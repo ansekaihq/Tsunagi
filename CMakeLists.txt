@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(kagune LANGUAGES CXX)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(URING REQUIRED IMPORTED_TARGET liburing) # Find the lib uring
 
