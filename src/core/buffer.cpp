@@ -71,6 +71,14 @@ std::string_view Buffer::data() const
     return {ring_->address(id_) + offset_, size_};
 }
 
+/**
+ * Get the bytes to change them
+ */
+char *Buffer::mutable_data()
+{
+    return const_cast<char *>(data().data());
+}
+
 std::size_t Buffer::size() const { return size_; }
 bool Buffer::empty() const { return size_ == 0; }
 

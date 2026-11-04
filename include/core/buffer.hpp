@@ -53,6 +53,9 @@ namespace kagune
         // Get the bytes, valid until this object is destroyed
         std::string_view data() const;
 
+        // Get the bytes to change them before sending them back
+        char *mutable_data();
+
         std::size_t size() const;
         bool empty() const;
 

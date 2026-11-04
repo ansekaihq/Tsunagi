@@ -24,7 +24,7 @@ int main()
             std::cerr << "recv failed: " << packet.error().message() << std::endl;
             return;
         }
-
+        
         // Socket keeps the buffer alive until the packet is sent, so nothing is copied
         socket.send_to(std::move(packet->data), packet->from); });
 
