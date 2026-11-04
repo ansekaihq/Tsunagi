@@ -1,0 +1,69 @@
+#pragma once
+
+#include <liburing.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <functional>
+
+namespace kagune
+{
+    // Default SQ size of a loop
+    inline constexpr unsigned kDefaultEntries = 4096;
+
+    namespace detail
+    {
+        // Base of everything that waits for a CQE, its address is the user_data of the SQE
+        class Completion
+        {
+        public:
+            virtual ~Completion() = default;
+
+            // Called for every CQE, multi shot operations are called more than once
+            virtual void complete(int res, uint32_t flags) = 0;
+        };
+    } // namespace detail
+
+    // A loop belongs to the thread that created it, it can not be used from other threads
+    class Loop
+    {
+    public:
+        // Constructor, throws std::system_error on failure
+        explicit Loop(unsigned entries = kDefaultEntries);
+
+        // Destructor
+        ~Loop();
+
+        // Kernel keeps the ring and completions point to the loop, so it can't be copied or moved
+        Loop(const Loop &) = delete;
+        Loop &operator=(const Loop &) = delete;
+
+        // Run until stop() is called or there is no work left
+        void run();
+
+        // Stop the run() after the current iteration
+        void stop();
+
+        // Run the function on the next iteration
+        void next_tick(std::function<void()> fn);
+
+        // Get an SQE that reports to completion, submits the queue when it is full
+        io_uring_sqe *get_sqe(detail::Completion *completion);
+
+        // Submit the queue and dispatch completions, blocks only if there is nothing else to do
+        void wait();
+
+    private:
+        // Run the ticks that are queued before this call
+        void run_ticks();
+
+        // Dispatch ready CQEs
+        void reap();
+
+        io_uring ring_;
+        bool running_;
+        std::size_t pending_; // Operations that will produce at least one more CQE
+        std::deque<std::function<void()>> next_ticks_;
+    };
+} // namespace kagune
