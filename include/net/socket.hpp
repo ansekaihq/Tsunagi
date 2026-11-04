@@ -22,6 +22,12 @@ namespace kagune
         Multishot // Recv as multi shot
     };
 
+    enum class PortMode
+    {
+        Exclusive, // Only one socket can use the port
+        Shared     // Sockets of this user share the port, kernel spreads connections between them
+    };
+
     enum class WriteMode
     {
         Copy,

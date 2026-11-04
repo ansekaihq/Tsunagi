@@ -356,7 +356,7 @@ void AcceptOperation::discard(int res, uint32_t)
 /**
  * Listen an port
  */
-Listener Listener::listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode mode)
+Listener Listener::listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode mode, kagune::PortMode port_mode)
 {
     Listener listener;
     listener.loop_ = &loop;
@@ -372,6 +372,12 @@ Listener Listener::listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode 
     // Allow restarting on a port that is still in TIME_WAIT
     int reuse = 1;
     if (::setsockopt(listener.fd(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0)
+    {
+        throw std::system_error(errno, std::system_category(), "setsockopt");
+    }
+
+    if (port_mode == kagune::PortMode::Shared &&
+        ::setsockopt(listener.fd(), SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse)) < 0)
     {
         throw std::system_error(errno, std::system_category(), "setsockopt");
     }

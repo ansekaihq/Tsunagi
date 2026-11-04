@@ -135,7 +135,7 @@ namespace kagune::net
         {
         public:
             // Listen an port, throws std::system_error on failure
-            static Listener listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode mode = kagune::AcceptMode::Multishot); // Multi shot as default
+            static Listener listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode mode = kagune::AcceptMode::Multishot, kagune::PortMode port_mode = kagune::PortMode::Exclusive); // Multi shot and exclusive as default
 
             // Destructor, stops the accept
             ~Listener() override;

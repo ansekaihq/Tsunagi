@@ -19,4 +19,5 @@ target_compile_options(kagune PRIVATE -Wall -Wextra)
 # Build examples only when kagune is not a subproject
 if(PROJECT_IS_TOP_LEVEL)
     add_subdirectory(examples/hello_http)
+    add_subdirectory(examples/multithread_http)
 endif()
