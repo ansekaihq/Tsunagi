@@ -12,7 +12,7 @@ namespace kagune::detail
     class Operation : public Completion
     {
     public:
-        Operation(Loop &loop, int fd);
+        Operation(Loop &loop, int fd, bool fixed = false);
 
         // Stop an operation that its owner gave up, the loop keeps it until its last CQE if the kernel still has it
         static void stop(std::unique_ptr<Operation> operation);
@@ -41,6 +41,7 @@ namespace kagune::detail
     private:
         Loop *loop_;
         int fd_;
+        bool fixed_; // FD is a direct descriptor
         bool armed_;
         bool cancelled_;
     };
@@ -49,7 +50,7 @@ namespace kagune::detail
     class BufferOperation : public Operation, public BufferWaiter
     {
     public:
-        BufferOperation(Loop &loop, int fd);
+        BufferOperation(Loop &loop, int fd, bool fixed = false);
 
         // Destructor
         ~BufferOperation() override;

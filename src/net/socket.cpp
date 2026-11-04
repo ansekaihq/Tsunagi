@@ -53,6 +53,14 @@ void Socket::set_fd(int fd)
 }
 
 /**
+ * Give up the ownership of the FD
+ */
+int Socket::release_fd()
+{
+    return std::exchange(fd_, kInvalidFd);
+}
+
+/**
  * Close the FD
  */
 void Socket::close()

@@ -1,5 +1,7 @@
 #include "core/loop.hpp"
 
+#include <sched.h>
+
 #include <cerrno>
 #include <system_error>
 #include <utility>
@@ -14,15 +16,39 @@ using Completion = kagune::detail::Completion;
  * Constants
  */
 constexpr unsigned kCqMultiplier = 4; // Multi shot operations make more CQEs than SQEs
+constexpr unsigned kSqThreadIdle = 1000; // Milliseconds before the SQ thread sleeps
 
-Loop::Loop(unsigned entries, unsigned buffer_count, unsigned buffer_size, HugePageMode huge_page_mode) : running_(false), stopping_(false), pending_(0)
+Loop::Loop(const LoopOptions &options) : options_(options), running_(false), stopping_(false), pending_(0)
 {
-    io_uring_params params{};
-    params.flags = IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN | IORING_SETUP_TASKRUN_FLAG |
-                   IORING_SETUP_SUBMIT_ALL | IORING_SETUP_CQSIZE;
-    params.cq_entries = entries * kCqMultiplier;
+    // Memory of the ring is allocated near the CPU when the thread is already there
+    if (options_.cpu >= 0)
+    {
+        cpu_set_t cpus;
+        CPU_ZERO(&cpus);
+        CPU_SET(options_.cpu, &cpus);
 
-    int ret = io_uring_queue_init_params(entries, &ring_, &params);
+        if (::sched_setaffinity(0, sizeof(cpus), &cpus) < 0)
+        {
+            throw std::system_error(errno, std::system_category(), "sched_setaffinity");
+        }
+    }
+
+    io_uring_params params{};
+    params.flags = IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_SUBMIT_ALL | IORING_SETUP_CQSIZE;
+    params.cq_entries = options_.entries * kCqMultiplier;
+
+    // The kernel thread can't run the work of this thread, so they can't be used together
+    if (options_.submit_mode == SubmitMode::Sqpoll)
+    {
+        params.flags |= IORING_SETUP_SQPOLL;
+        params.sq_thread_idle = kSqThreadIdle;
+    }
+    else
+    {
+        params.flags |= IORING_SETUP_DEFER_TASKRUN | IORING_SETUP_TASKRUN_FLAG;
+    }
+
+    int ret = io_uring_queue_init_params(options_.entries, &ring_, &params);
     if (ret < 0)
     {
         throw std::system_error(-ret, std::system_category(), "io_uring_queue_init_params");
@@ -31,7 +57,34 @@ Loop::Loop(unsigned entries, unsigned buffer_count, unsigned buffer_size, HugePa
     // Destructor does not run if the constructor throws
     try
     {
-        buffers_ = std::make_unique<detail::BufferRing>(ring_, buffer_count, buffer_size, huge_page_mode);
+        // Only an optimization, the ring works the same without it
+        io_uring_register_ring_fd(&ring_);
+
+        if (options_.file_mode == FileMode::Fixed)
+        {
+            ret = io_uring_register_files_sparse(&ring_, options_.fixed_files);
+            if (ret < 0)
+            {
+                throw std::system_error(-ret, std::system_category(), "io_uring_register_files_sparse");
+            }
+        }
+
+        if (options_.napi_mode == NapiMode::BusyPoll)
+        {
+            io_uring_napi napi{};
+            napi.busy_poll_to = options_.busy_poll_us;
+            napi.prefer_busy_poll = 1;
+
+            ret = io_uring_register_napi(&ring_, &napi);
+            if (ret < 0)
+            {
+                throw std::system_error(-ret, std::system_category(), "io_uring_register_napi");
+            }
+        }
+
+        buffers_ = std::make_unique<detail::BufferRing>(ring_, options_.buffer_count, options_.buffer_size,
+                                                        options_.huge_page_mode, options_.buffer_mode,
+                                                        options_.registered_buffers);
     }
     catch (...)
     {
@@ -48,7 +101,7 @@ Loop::~Loop()
     io_uring_queue_exit(&ring_);
 }
 
-void Loop::Canceller::complete(int, uint32_t)
+void Loop::Ignorer::complete(int, uint32_t)
 {
 }
 
@@ -87,6 +140,14 @@ void Loop::next_tick(std::function<void()> fn)
 }
 
 /**
+ * Get the options
+ */
+const kagune::LoopOptions &Loop::options() const
+{
+    return options_;
+}
+
+/**
  * Get the provided buffers
  */
 kagune::detail::BufferRing &Loop::buffers()
@@ -111,6 +172,14 @@ io_uring_sqe *Loop::get_sqe(Completion *completion)
         }
 
         sqe = io_uring_get_sqe(&ring_);
+
+        // SQ thread empties the queue on its own time
+        while (sqe == nullptr && options_.submit_mode == SubmitMode::Sqpoll)
+        {
+            io_uring_sqring_wait(&ring_);
+            sqe = io_uring_get_sqe(&ring_);
+        }
+
         if (sqe == nullptr)
         {
             throw std::system_error(EBUSY, std::system_category(), "io_uring_get_sqe");
@@ -128,7 +197,15 @@ io_uring_sqe *Loop::get_sqe(Completion *completion)
  */
 void Loop::cancel(Completion *completion)
 {
-    io_uring_prep_cancel(get_sqe(&canceller_), completion, 0);
+    io_uring_prep_cancel(get_sqe(&ignorer_), completion, 0);
+}
+
+/**
+ * Close a direct descriptor
+ */
+void Loop::close_fixed(int index)
+{
+    io_uring_prep_close_direct(get_sqe(&ignorer_), index);
 }
 
 /**

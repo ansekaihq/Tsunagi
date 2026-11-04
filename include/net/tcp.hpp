@@ -5,6 +5,9 @@
 #include "core/operation.hpp"
 #include "net/socket.hpp"
 
+#include <sys/socket.h>
+#include <sys/uio.h>
+
 #include <cstddef>
 #include <deque>
 #include <expected>
@@ -25,13 +28,16 @@ namespace kagune::net
         using WriteResult = std::expected<std::size_t, std::error_code>;
         using WriteCallback = std::function<void(WriteResult)>;
 
+        // Most writes that one sendmsg can carry
+        inline constexpr unsigned kMaxCoalesced = 64;
+
         namespace detail
         {
             // Submits recvs and decodes their CQEs, subclasses decide how the result is delivered
             class RecvOperation : public kagune::detail::BufferOperation
             {
             public:
-                RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode);
+                RecvOperation(kagune::Loop &loop, int fd, bool fixed, kagune::RecvMode mode);
 
             protected:
                 // Called for every result, this object can be destroyed during the call if armed() is false
@@ -48,7 +54,7 @@ namespace kagune::net
             class WriteOperation : public kagune::detail::Operation
             {
             public:
-                WriteOperation(kagune::Loop &loop, int fd);
+                WriteOperation(kagune::Loop &loop, int fd, bool fixed);
 
                 // Add to the queue, owner keeps data alive when it comes from a received buffer
                 void write(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode);
@@ -68,6 +74,9 @@ namespace kagune::net
                     WriteCallback callback;
                 };
 
+                // Fill the SQE with the coalesced writes at the front of the queue
+                void prepare_coalesced(io_uring_sqe *sqe);
+
                 // Handle the result of a send
                 void advance(int res);
 
@@ -76,14 +85,17 @@ namespace kagune::net
 
                 std::deque<PendingWrite> writes_;
                 int sent_; // Result of a zero copy send, it waits for the notification
+                unsigned in_flight_; // Writes that are in the current SQE
+                msghdr msg_;
+                iovec iovecs_[kMaxCoalesced];
             };
         } // namespace detail
 
         class Stream : public kagune::net::Socket
         {
         public:
-            // Take ownership of a connected FD
-            Stream(kagune::Loop &loop, int fd);
+            // Take ownership of a connected FD, fixed means that it is a direct descriptor of the loop
+            Stream(kagune::Loop &loop, int fd, bool fixed = false);
 
             // Destructor, stops the operations
             ~Stream() override;
@@ -117,6 +129,7 @@ namespace kagune::net
             void enqueue(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode);
 
             kagune::Loop *loop_;
+            bool fixed_;
             std::unique_ptr<detail::RecvOperation> recv_;
             std::unique_ptr<detail::WriteOperation> write_;
         };
@@ -143,6 +156,7 @@ namespace kagune::net
 
             private:
                 kagune::AcceptMode mode_;
+                bool direct_; // Accept into the table of the ring
             };
         } // namespace detail
 

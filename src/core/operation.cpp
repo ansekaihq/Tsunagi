@@ -8,7 +8,7 @@
 using Operation = kagune::detail::Operation;
 using BufferOperation = kagune::detail::BufferOperation;
 
-Operation::Operation(Loop &loop, int fd) : loop_(&loop), fd_(fd), armed_(false), cancelled_(false)
+Operation::Operation(Loop &loop, int fd, bool fixed) : loop_(&loop), fd_(fd), fixed_(fixed), armed_(false), cancelled_(false)
 {
 }
 
@@ -32,7 +32,14 @@ void Operation::stop(std::unique_ptr<Operation> operation)
  */
 void Operation::arm()
 {
-    prepare(loop_->get_sqe(this));
+    io_uring_sqe *sqe = loop_->get_sqe(this);
+    prepare(sqe);
+
+    if (fixed_)
+    {
+        sqe->flags |= IOSQE_FIXED_FILE;
+    }
+
     armed_ = true;
 }
 
@@ -74,7 +81,7 @@ void Operation::complete(int res, uint32_t flags)
 kagune::Loop &Operation::loop() const { return *loop_; }
 int Operation::fd() const { return fd_; }
 
-BufferOperation::BufferOperation(Loop &loop, int fd) : Operation(loop, fd), parked_(false)
+BufferOperation::BufferOperation(Loop &loop, int fd, bool fixed) : Operation(loop, fd, fixed), parked_(false)
 {
 }
 
@@ -124,10 +131,10 @@ void BufferOperation::wait_for_buffer()
 /**
  * Give back the buffer of a stopped operation
  */
-void BufferOperation::discard(int, uint32_t flags)
+void BufferOperation::discard(int res, uint32_t flags)
 {
     if (flags & IORING_CQE_F_BUFFER)
     {
-        loop().buffers().take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), 0);
+        loop().buffers().take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), res, flags);
     }
 }

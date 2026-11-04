@@ -2,11 +2,13 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <utility>
+#include <vector>
 
 /**
  * Usings
@@ -63,8 +65,8 @@ namespace
     class CallbackRecv : public RecvOperation
     {
     public:
-        CallbackRecv(kagune::Loop &loop, int fd, kagune::RecvMode mode, RecvCallback callback)
-            : RecvOperation(loop, fd, mode), callback_(std::move(callback))
+        CallbackRecv(kagune::Loop &loop, int fd, bool fixed, kagune::RecvMode mode, RecvCallback callback)
+            : RecvOperation(loop, fd, fixed, mode), callback_(std::move(callback))
         {
         }
 
@@ -87,7 +89,7 @@ namespace
     };
 } // namespace
 
-Stream::Stream(kagune::Loop &loop, int fd) : loop_(&loop)
+Stream::Stream(kagune::Loop &loop, int fd, bool fixed) : loop_(&loop), fixed_(fixed)
 {
     set_fd(fd);
 }
@@ -112,7 +114,7 @@ void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
         throw std::system_error(EALREADY, std::system_category(), "on_recv");
     }
 
-    recv_ = std::make_unique<CallbackRecv>(*loop_, fd(), mode, std::move(callback));
+    recv_ = std::make_unique<CallbackRecv>(*loop_, fd(), fixed_, mode, std::move(callback));
     recv_->arm();
 }
 
@@ -142,7 +144,7 @@ void Stream::enqueue(std::string_view data, kagune::Buffer owner, WriteCallback 
 
     if (!write_)
     {
-        write_ = std::make_unique<detail::WriteOperation>(*loop_, fd());
+        write_ = std::make_unique<detail::WriteOperation>(*loop_, fd(), fixed_);
     }
 
     write_->write(data, std::move(owner), std::move(callback), mode);
@@ -155,6 +157,13 @@ void Stream::close()
 {
     Operation::stop(std::move(recv_));
     Operation::stop(std::move(write_));
+
+    if (fixed_ && fd() != kInvalidFd)
+    {
+        loop_->close_fixed(release_fd());
+        return;
+    }
+
     Socket::close();
 }
 
@@ -174,8 +183,8 @@ kagune::Loop *Stream::loop() const
     return loop_;
 }
 
-RecvOperation::RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode)
-    : BufferOperation(loop, fd), mode_(mode)
+RecvOperation::RecvOperation(kagune::Loop &loop, int fd, bool fixed, kagune::RecvMode mode)
+    : BufferOperation(loop, fd, fixed), mode_(mode)
 {
 }
 
@@ -221,7 +230,7 @@ void RecvOperation::finish(int res, uint32_t flags)
     kagune::Buffer buffer;
     if (flags & IORING_CQE_F_BUFFER)
     {
-        buffer = buffers.take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), res);
+        buffer = buffers.take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), res, flags);
     }
 
     // Kernel can end a multi shot recv at any time, keep receiving if the connection is still open
@@ -233,7 +242,8 @@ void RecvOperation::finish(int res, uint32_t flags)
     deliver(std::move(buffer));
 }
 
-WriteOperation::WriteOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
+WriteOperation::WriteOperation(kagune::Loop &loop, int fd, bool fixed)
+    : Operation(loop, fd, fixed), sent_(0), in_flight_(0), msg_{}
 {
 }
 
@@ -258,15 +268,54 @@ void WriteOperation::prepare(io_uring_sqe *sqe)
 {
     const PendingWrite &pending = writes_.front();
     std::string_view rest = pending.data.substr(pending.offset);
+    auto &buffers = loop().buffers();
 
-    if (pending.mode == kagune::WriteMode::Zctx)
+    in_flight_ = 1;
+
+    switch (pending.mode)
     {
+    case kagune::WriteMode::Coalesced:
+        prepare_coalesced(sqe);
+        break;
+    case kagune::WriteMode::ZctxFixed:
+        // Only the registered memory has an index, the rest pins its pages like Zctx
+        if (buffers.registered() && buffers.contains(rest))
+        {
+            io_uring_prep_send_zc_fixed(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL, 0, 0);
+            break;
+        }
+        [[fallthrough]];
+    case kagune::WriteMode::Zctx:
         io_uring_prep_send_zc(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL, 0);
-    }
-    else
-    {
+        break;
+    case kagune::WriteMode::Normal:
         io_uring_prep_send(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL);
+        break;
     }
+}
+
+/**
+ * Fill the SQE with the coalesced writes at the front of the queue
+ */
+void WriteOperation::prepare_coalesced(io_uring_sqe *sqe)
+{
+    in_flight_ = 0;
+
+    for (const PendingWrite &pending : writes_)
+    {
+        if (pending.mode != kagune::WriteMode::Coalesced || in_flight_ == kMaxCoalesced)
+        {
+            break;
+        }
+
+        std::string_view rest = pending.data.substr(pending.offset);
+        iovecs_[in_flight_++] = {const_cast<char *>(rest.data()), rest.size()};
+    }
+
+    msg_.msg_iov = iovecs_;
+    msg_.msg_iovlen = in_flight_;
+
+    io_uring_prep_sendmsg(sqe, fd(), &msg_, MSG_NOSIGNAL);
 }
 
 /**
@@ -296,18 +345,34 @@ void WriteOperation::advance(int res)
         return;
     }
 
-    PendingWrite &pending = writes_.front();
-    pending.offset += res;
+    std::vector<PendingWrite> done;
+    std::size_t remaining = res;
 
-    // Short send, continue from where it stopped
-    if (res > 0 && pending.offset < pending.data.size())
+    for (unsigned index = 0; index < in_flight_; index++)
     {
-        arm();
-        return;
+        PendingWrite &pending = writes_.front();
+        std::size_t left = pending.data.size() - pending.offset;
+
+        // Short send, continue from where it stopped
+        if (left > remaining)
+        {
+            pending.offset += remaining;
+            break;
+        }
+
+        pending.offset += left;
+        remaining -= left;
+
+        done.push_back(std::move(pending));
+        writes_.pop_front();
     }
 
-    auto done = std::move(pending);
-    writes_.pop_front();
+    // Kernel can't move on, don't ask again for the same bytes
+    if (res == 0 && done.empty())
+    {
+        done.push_back(std::move(writes_.front()));
+        writes_.pop_front();
+    }
 
     if (!writes_.empty())
     {
@@ -315,9 +380,12 @@ void WriteOperation::advance(int res)
     }
 
     // Stream can destroy this object from the callback, nothing can run after it
-    if (done.callback)
+    for (auto &pending : done)
     {
-        done.callback(done.offset);
+        if (pending.callback)
+        {
+            pending.callback(pending.offset);
+        }
     }
 }
 
@@ -350,7 +418,7 @@ void WriteOperation::discard(int, uint32_t)
 }
 
 AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode)
-    : Operation(loop, fd), mode_(mode)
+    : Operation(loop, fd), mode_(mode), direct_(loop.options().file_mode == kagune::FileMode::Fixed)
 {
 }
 
@@ -359,7 +427,16 @@ AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode 
  */
 void AcceptOperation::prepare(io_uring_sqe *sqe)
 {
-    if (mode_ == kagune::AcceptMode::Multishot)
+    // Direct descriptors are not in the FD table, so they have nothing to close on exec
+    if (direct_ && mode_ == kagune::AcceptMode::Multishot)
+    {
+        io_uring_prep_multishot_accept_direct(sqe, fd(), nullptr, nullptr, 0);
+    }
+    else if (direct_)
+    {
+        io_uring_prep_accept_direct(sqe, fd(), nullptr, nullptr, 0, IORING_FILE_INDEX_ALLOC);
+    }
+    else if (mode_ == kagune::AcceptMode::Multishot)
     {
         io_uring_prep_multishot_accept(sqe, fd(), nullptr, nullptr, SOCK_CLOEXEC);
     }
@@ -386,7 +463,7 @@ void AcceptOperation::finish(int res, uint32_t)
     }
     else
     {
-        deliver(Stream(loop(), res));
+        deliver(Stream(loop(), res, direct_));
     }
 }
 
@@ -395,7 +472,11 @@ void AcceptOperation::finish(int res, uint32_t)
  */
 void AcceptOperation::discard(int res, uint32_t)
 {
-    if (res >= 0)
+    if (res >= 0 && direct_)
+    {
+        loop().close_fixed(res);
+    }
+    else if (res >= 0)
     {
         ::close(res);
     }
@@ -420,6 +501,13 @@ Listener Listener::listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode 
     // Allow restarting on a port that is still in TIME_WAIT
     int reuse = 1;
     if (::setsockopt(listener.fd(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0)
+    {
+        throw std::system_error(errno, std::system_category(), "setsockopt");
+    }
+
+    // Accepted streams get this from the listener, so small writes don't wait for each other
+    int no_delay = 1;
+    if (::setsockopt(listener.fd(), IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof(no_delay)) < 0)
     {
         throw std::system_error(errno, std::system_category(), "setsockopt");
     }

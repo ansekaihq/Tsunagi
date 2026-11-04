@@ -46,7 +46,8 @@ std::string make_response(unsigned id)
 // Every worker has its own loop, listener and clients, so nothing is shared between threads
 void worker(unsigned id)
 {
-    kagune::Loop loop(kEntries, kagune::kDefaultBufferCount, kagune::kDefaultBufferSize, kagune::HugePageMode::Hugetlb);
+    // Every worker stays on its own CPU
+    kagune::Loop loop({.entries = kEntries, .cpu = static_cast<int>(id), .huge_page_mode = kagune::HugePageMode::Hugetlb});
 
     // Shared port lets the kernel spread connections between the listeners of workers
     auto listener = Listener::listen(loop, kPort, kagune::AcceptMode::Multishot, kagune::PortMode::Shared);

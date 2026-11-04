@@ -6,18 +6,25 @@
 #include <cstdint>
 #include <deque>
 #include <string_view>
+#include <vector>
 
 namespace kagune
 {
     // Default provided buffers of a loop, count must be a power of two
-    inline constexpr unsigned kDefaultBufferCount = 1024;
-    inline constexpr unsigned kDefaultBufferSize = 16 * 1024;
+    inline constexpr unsigned kDefaultBufferCount = 256;
+    inline constexpr unsigned kDefaultBufferSize = 4 * 1024;
 
     enum class HugePageMode
     {
         Auto,    // Reserved huge pages if the pool has them, otherwise transparent huge pages
         Hugetlb, // Only reserved huge pages, fails if the pool is empty
         Off      // Normal pages
+    };
+
+    enum class BufferMode
+    {
+        Fixed,      // Every recv takes a whole buffer
+        Incremental // Recvs share a buffer until it is full, small messages don't waste memory
     };
 
     namespace detail
@@ -76,7 +83,7 @@ namespace kagune
         {
         public:
             // Constructor, throws std::system_error on failure
-            BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode mode);
+            BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode huge_page_mode, BufferMode buffer_mode, bool registered);
 
             // Destructor
             ~BufferRing();
@@ -97,28 +104,52 @@ namespace kagune
             // Get count of buffers that are not with the user, the kernel may have used some of them already
             unsigned available() const;
 
-            // Take the buffer that a CQE reports
-            Buffer take(uint16_t id, std::size_t size, std::size_t offset = 0);
+            // Is the memory registered for fixed sends
+            bool registered() const;
+
+            // Is this data in the memory of the ring
+            bool contains(std::string_view data) const;
 
             // Get the memory of a buffer
             char *address(uint16_t id) const;
 
-            // Give a buffer back to the kernel
-            void recycle(uint16_t id);
+            // Get where the next CQE of a buffer starts
+            char *cursor(uint16_t id) const;
+
+            // Take the bytes that a CQE reports
+            Buffer take(uint16_t id, std::size_t consumed, uint32_t flags);
+
+            // Same, but only a part of the bytes is for the user
+            Buffer take(uint16_t id, std::size_t consumed, uint32_t flags, std::size_t offset, std::size_t size);
+
+            // Drop a reference of a taken buffer
+            void release(uint16_t id);
 
             // Add or remove an operation that waits for a free buffer
             void park(BufferWaiter *waiter);
             void unpark(BufferWaiter *waiter);
 
         private:
+            struct Slot
+            {
+                unsigned consumed = 0; // Bytes the kernel used so far
+                unsigned references = 0; // Buffers the user holds
+                bool finished = false; // Kernel left this buffer
+            };
+
+            // Give a buffer to the kernel
+            void provide(uint16_t id);
+
             io_uring &ring_;
             io_uring_buf_ring *buf_ring_;
             char *memory_;
             std::size_t memory_size_;
             bool huge_pages_;
+            bool registered_;
             unsigned count_;
             unsigned buffer_size_;
             unsigned available_;
+            std::vector<Slot> slots_;
             std::deque<BufferWaiter *> waiters_;
         };
     } // namespace detail

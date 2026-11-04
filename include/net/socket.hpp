@@ -30,8 +30,10 @@ namespace kagune
 
     enum class WriteMode
     {
-        Normal, // Kernel copies the data to the socket
-        Zctx    // NIC reads the data from user memory, it pays off with big writes
+        Normal,    // Kernel copies the data to the socket
+        Zctx,      // NIC reads the data from user memory, it pays off with big writes
+        ZctxFixed, // Zctx without pinning pages on every send, needs registered buffers and data from them
+        Coalesced  // Queued writes of this mode go out with one sendmsg, only for TCP
     };
 
     namespace net
@@ -63,6 +65,10 @@ namespace kagune
 
             // Close the FD, safe to call more than once
             virtual void close();
+
+        protected:
+            // Give up the ownership of the FD without closing it
+            int release_fd();
 
         private:
             int fd_;

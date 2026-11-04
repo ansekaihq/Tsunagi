@@ -98,7 +98,7 @@ void RecvOperation::finish(int res, uint32_t flags)
     }
 
     auto id = static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT);
-    Datagram datagram = mode_ == kagune::RecvMode::Multishot ? decode_multishot(res, id) : decode_single(res, id);
+    Datagram datagram = mode_ == kagune::RecvMode::Multishot ? decode_multishot(res, id, flags) : decode_single(res, id, flags);
 
     // Kernel can end a multi shot recv at any time
     if (!armed() && mode_ == kagune::RecvMode::Multishot)
@@ -112,10 +112,10 @@ void RecvOperation::finish(int res, uint32_t flags)
 /**
  * Multi shot puts a header and the address before the payload
  */
-Datagram RecvOperation::decode_multishot(int res, uint16_t id)
+Datagram RecvOperation::decode_multishot(int res, uint16_t id, uint32_t flags)
 {
     auto &buffers = loop().buffers();
-    char *memory = buffers.address(id);
+    char *memory = buffers.cursor(id);
 
     io_uring_recvmsg_out *out = io_uring_recvmsg_validate(memory, res, &msg_);
     auto *payload = static_cast<char *>(io_uring_recvmsg_payload(out, &msg_));
@@ -123,7 +123,7 @@ Datagram RecvOperation::decode_multishot(int res, uint16_t id)
     sockaddr_in from{};
     std::memcpy(&from, io_uring_recvmsg_name(out), sizeof(from));
 
-    return {buffers.take(id, io_uring_recvmsg_payload_length(out, res, &msg_), payload - memory),
+    return {buffers.take(id, res, flags, payload - memory, io_uring_recvmsg_payload_length(out, res, &msg_)),
             kagune::net::Address(from),
             (out->flags & MSG_TRUNC) != 0};
 }
@@ -131,9 +131,9 @@ Datagram RecvOperation::decode_multishot(int res, uint16_t id)
 /**
  * Single shot puts only the payload to the buffer and the rest to the msghdr
  */
-Datagram RecvOperation::decode_single(int res, uint16_t id)
+Datagram RecvOperation::decode_single(int res, uint16_t id, uint32_t flags)
 {
-    return {loop().buffers().take(id, res), kagune::net::Address(from_), (msg_.msg_flags & MSG_TRUNC) != 0};
+    return {loop().buffers().take(id, res, flags), kagune::net::Address(from_), (msg_.msg_flags & MSG_TRUNC) != 0};
 }
 
 SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
@@ -160,15 +160,27 @@ void SendOperation::prepare(io_uring_sqe *sqe)
 {
     const PendingSend &pending = sends_.front();
     auto *addr = reinterpret_cast<const sockaddr *>(&pending.to.native());
+    auto &buffers = loop().buffers();
 
-    if (pending.mode == kagune::WriteMode::Zctx)
+    switch (pending.mode)
     {
+    case kagune::WriteMode::ZctxFixed:
+        // Only the registered memory has an index, the rest pins its pages like Zctx
+        if (buffers.registered() && buffers.contains(pending.data))
+        {
+            io_uring_prep_send_zc_fixed(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0, 0);
+            io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
+            break;
+        }
+        [[fallthrough]];
+    case kagune::WriteMode::Zctx:
         io_uring_prep_send_zc(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0);
         io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
-    }
-    else
-    {
+        break;
+    case kagune::WriteMode::Normal:
+    case kagune::WriteMode::Coalesced:
         io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, addr, sizeof(sockaddr_in));
+        break;
     }
 }
 
@@ -284,6 +296,12 @@ void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
     if (recv_ && (recv_->armed() || recv_->parked()))
     {
         throw std::system_error(EALREADY, std::system_category(), "on_recv");
+    }
+
+    // Multi shot needs its header at the start of a buffer, an incremental buffer can't give that
+    if (mode == kagune::RecvMode::Multishot && loop_->options().buffer_mode == kagune::BufferMode::Incremental)
+    {
+        throw std::system_error(ENOTSUP, std::system_category(), "on_recv");
     }
 
     recv_ = std::make_unique<CallbackRecv>(*loop_, fd(), mode, std::move(callback));

@@ -53,8 +53,8 @@ namespace kagune::net
 
             private:
                 // Decode the layout of a CQE
-                Datagram decode_multishot(int res, uint16_t id);
-                Datagram decode_single(int res, uint16_t id);
+                Datagram decode_multishot(int res, uint16_t id, uint32_t flags);
+                Datagram decode_single(int res, uint16_t id, uint32_t flags);
 
                 kagune::RecvMode mode_;
                 msghdr msg_; // Kernel reads it, and fills it on single shot
@@ -108,6 +108,7 @@ namespace kagune::net
 
             // Call the callback for received packets, throws std::system_error if the socket is closed or already receiving
             // Multishot keeps calling it until an error, Single calls it once
+            // Multishot can't work with BufferMode::Incremental, it throws ENOTSUP
             void on_recv(RecvCallback callback, kagune::RecvMode mode = kagune::RecvMode::Multishot); // Multi shot as default
 
             // Send a packet without copying it, throws std::system_error if the socket is closed
