@@ -9,7 +9,6 @@ using kagune::net::tcp::AcceptResult;
 using kagune::net::tcp::Listener;
 using kagune::net::tcp::RecvResult;
 using kagune::net::tcp::Stream;
-using kagune::net::tcp::WriteResult;
 
 /**
  * Constants
@@ -19,7 +18,7 @@ constexpr std::string_view kHeaderEnd = "\r\n\r\n";
 constexpr std::string_view kResponse = "HTTP/1.1 200 OK\r\n"
                                        "Content-Type: text/plain\r\n"
                                        "Content-Length: 13\r\n"
-                                       "Connection: close\r\n"
+                                       "Connection: keep-alive\r\n"
                                        "\r\n"
                                        "Hello, World!";
 
@@ -61,23 +60,13 @@ int main()
             auto &client = clients.at(fd);
             client.request += data->data();
 
-            // A request can arrive in pieces, wait for the end of the headers
-            if (client.request.find(kHeaderEnd) == std::string::npos)
+            // A request can arrive in pieces and a buffer can hold more than one request
+            std::size_t end;
+            while ((end = client.request.find(kHeaderEnd)) != std::string::npos)
             {
-                return;
+                client.request.erase(0, end + kHeaderEnd.size());
+                client.stream.write(kResponse);
             }
-
-            client.request.clear();
-
-            // Close after the response is sent
-            client.stream.write(kResponse, [&clients, fd](WriteResult result)
-            {
-                // A cancelled write can arrive after the FD is reused
-                if (result)
-                {
-                    clients.erase(fd);
-                }
-            });
         });
     });
 

@@ -14,7 +14,6 @@ using kagune::net::tcp::AcceptResult;
 using kagune::net::tcp::Listener;
 using kagune::net::tcp::RecvResult;
 using kagune::net::tcp::Stream;
-using kagune::net::tcp::WriteResult;
 
 /**
  * Constants
@@ -38,7 +37,7 @@ std::string make_response(unsigned id)
     return std::format("HTTP/1.1 200 OK\r\n"
                        "Content-Type: text/plain\r\n"
                        "Content-Length: {}\r\n"
-                       "Connection: close\r\n"
+                       "Connection: keep-alive\r\n"
                        "\r\n"
                        "{}",
                        body.size(), body);
@@ -47,7 +46,7 @@ std::string make_response(unsigned id)
 // Every worker has its own loop, listener and clients, so nothing is shared between threads
 void worker(unsigned id)
 {
-    kagune::Loop loop(kEntries);
+    kagune::Loop loop(kEntries, kagune::kDefaultBufferCount, kagune::kDefaultBufferSize, kagune::HugePageMode::Hugetlb);
 
     // Shared port lets the kernel spread connections between the listeners of workers
     auto listener = Listener::listen(loop, kPort, kagune::AcceptMode::Multishot, kagune::PortMode::Shared);
@@ -78,23 +77,13 @@ void worker(unsigned id)
             auto &client = clients.at(fd);
             client.request += data->data();
 
-            // A request can arrive in pieces, wait for the end of the headers
-            if (client.request.find(kHeaderEnd) == std::string::npos)
+            // A request can arrive in pieces and a buffer can hold more than one request
+            std::size_t end;
+            while ((end = client.request.find(kHeaderEnd)) != std::string::npos)
             {
-                return;
+                client.request.erase(0, end + kHeaderEnd.size());
+                client.stream.write(response, {}, kagune::WriteMode::Zctx);
             }
-
-            client.request.clear();
-
-            // Close after the response is sent
-            client.stream.write(response, [&clients, fd](WriteResult result)
-            {
-                // A cancelled write can arrive after the FD is reused
-                if (result)
-                {
-                    clients.erase(fd);
-                }
-            }, kagune::WriteMode::Zctx);
         }); });
 
     loop.run();
@@ -102,7 +91,7 @@ void worker(unsigned id)
 
 int main()
 {
-    unsigned count = std::max(std::thread::hardware_concurrency(), 1u);
+    unsigned count = 16; // std::max(std::thread::hardware_concurrency(), 1u);
 
     std::vector<std::jthread> workers;
     for (unsigned id = 0; id < count; id++)
