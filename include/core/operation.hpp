@@ -1,0 +1,47 @@
+#pragma once
+
+#include "core/loop.hpp"
+
+#include <cstdint>
+#include <memory>
+
+namespace kagune::detail
+{
+    // Base of socket operations, subclasses prepare SQEs and decode results
+    // They don't know how results reach the user, so callbacks are not the only possible API
+    class Operation : public Completion
+    {
+    public:
+        Operation(Loop &loop, int fd);
+
+        // Stop an operation that its owner gave up, the loop keeps it until its last CQE if the kernel still has it
+        static void stop(std::unique_ptr<Operation> operation);
+
+        // Submit the operation
+        void arm();
+
+        // Is the operation in the kernel
+        bool armed() const;
+
+        void complete(int res, uint32_t flags) override;
+
+    protected:
+        // Fill the SQE
+        virtual void prepare(io_uring_sqe *sqe) = 0;
+
+        // Decode a CQE, this object can be destroyed during the call if armed() is false
+        virtual void finish(int res, uint32_t flags) = 0;
+
+        // Free what a CQE of a stopped operation carries
+        virtual void discard(int res, uint32_t flags) = 0;
+
+        Loop &loop() const;
+        int fd() const;
+
+    private:
+        Loop *loop_;
+        int fd_;
+        bool armed_;
+        bool cancelled_;
+    };
+} // namespace kagune::detail

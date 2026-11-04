@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/buffer.hpp"
+
 #include <liburing.h>
 
 #include <cstddef>
@@ -32,7 +34,7 @@ namespace kagune
     {
     public:
         // Constructor, throws std::system_error on failure
-        explicit Loop(unsigned entries = kDefaultEntries);
+        explicit Loop(unsigned entries = kDefaultEntries, unsigned buffer_count = kDefaultBufferCount, unsigned buffer_size = kDefaultBufferSize);
 
         // Destructor
         ~Loop();
@@ -49,6 +51,9 @@ namespace kagune
 
         // Run the function on the next iteration
         void next_tick(std::function<void()> fn);
+
+        // Get the provided buffers of this loop
+        detail::BufferRing &buffers();
 
         // Get an SQE that reports to completion, submits the queue when it is full
         io_uring_sqe *get_sqe(detail::Completion *completion);
@@ -86,5 +91,6 @@ namespace kagune
         std::deque<std::function<void()>> next_ticks_;
         std::unordered_map<detail::Completion *, std::unique_ptr<detail::Completion>> retired_;
         Canceller canceller_;
+        std::unique_ptr<detail::BufferRing> buffers_;
     };
 } // namespace kagune

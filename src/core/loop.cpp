@@ -15,7 +15,7 @@ using Completion = kagune::detail::Completion;
  */
 constexpr unsigned kCqMultiplier = 4; // Multi shot operations make more CQEs than SQEs
 
-Loop::Loop(unsigned entries) : running_(false), stopping_(false), pending_(0)
+Loop::Loop(unsigned entries, unsigned buffer_count, unsigned buffer_size) : running_(false), stopping_(false), pending_(0)
 {
     io_uring_params params{};
     params.flags = IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN | IORING_SETUP_TASKRUN_FLAG |
@@ -27,10 +27,22 @@ Loop::Loop(unsigned entries) : running_(false), stopping_(false), pending_(0)
     {
         throw std::system_error(-ret, std::system_category(), "io_uring_queue_init_params");
     }
+
+    // Destructor does not run if the constructor throws
+    try
+    {
+        buffers_ = std::make_unique<detail::BufferRing>(ring_, buffer_count, buffer_size);
+    }
+    catch (...)
+    {
+        io_uring_queue_exit(&ring_);
+        throw;
+    }
 }
 
 Loop::~Loop()
 {
+    buffers_.reset();
     io_uring_queue_exit(&ring_);
 }
 
@@ -70,6 +82,14 @@ void Loop::stop()
 void Loop::next_tick(std::function<void()> fn)
 {
     next_ticks_.push_back(std::move(fn));
+}
+
+/**
+ * Get the provided buffers
+ */
+kagune::detail::BufferRing &Loop::buffers()
+{
+    return *buffers_;
 }
 
 /**

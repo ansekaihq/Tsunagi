@@ -1,22 +1,44 @@
 #include "kagune.hpp"
 
 #include <iostream>
+#include <unordered_map>
 
+using kagune::net::tcp::AcceptResult;
+using kagune::net::tcp::Listener;
+using kagune::net::tcp::RecvResult;
+using kagune::net::tcp::Stream;
+
+// Sends everything back to the client
 int main()
 {
     kagune::Loop loop;
 
-    auto listener = kagune::net::tcp::Listener::listen(loop, 8080);
+    auto listener = Listener::listen(loop, 8080);
 
-    listener.on_accept([](kagune::net::tcp::AcceptResult stream)
+    std::unordered_map<int, Stream> clients;
+
+    listener.on_accept([&](AcceptResult result)
     {
-        if (!stream)
+        if (!result)
         {
-            std::cerr << "accept failed: " << stream.error().message() << std::endl;
+            std::cerr << "accept failed: " << result.error().message() << std::endl;
             return;
         }
 
-        std::cout << "accepted fd: " << stream->fd() << std::endl;
+        int fd = result->fd();
+        auto &stream = clients.emplace(fd, std::move(*result)).first->second;
+
+        stream.on_recv([&clients, fd](RecvResult data)
+        {
+            // Connection is closed or failed
+            if (!data || data->empty())
+            {
+                clients.erase(fd);
+                return;
+            }
+
+            clients.at(fd).write(data->data());
+        });
     });
 
     loop.run();

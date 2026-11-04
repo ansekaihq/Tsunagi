@@ -15,9 +15,15 @@ using Socket = kagune::net::Socket;
 
 using Listener = kagune::net::tcp::Listener;
 using Stream = kagune::net::tcp::Stream;
+using Operation = kagune::detail::Operation;
 using AcceptOperation = kagune::net::tcp::detail::AcceptOperation;
 using AcceptCallback = kagune::net::tcp::AcceptCallback;
 using AcceptResult = kagune::net::tcp::AcceptResult;
+using RecvOperation = kagune::net::tcp::detail::RecvOperation;
+using RecvCallback = kagune::net::tcp::RecvCallback;
+using RecvResult = kagune::net::tcp::RecvResult;
+using WriteOperation = kagune::net::tcp::detail::WriteOperation;
+using WriteCallback = kagune::net::tcp::WriteCallback;
 
 /**
  * Constants
@@ -52,11 +58,90 @@ namespace
     private:
         AcceptCallback callback_;
     };
+
+    // Delivers recv results to a callback
+    class CallbackRecv : public RecvOperation
+    {
+    public:
+        CallbackRecv(kagune::Loop &loop, int fd, kagune::RecvMode mode, RecvCallback callback)
+            : RecvOperation(loop, fd, mode), callback_(std::move(callback))
+        {
+        }
+
+    protected:
+        void deliver(RecvResult result) override
+        {
+            if (armed())
+            {
+                callback_(std::move(result));
+                return;
+            }
+
+            // Stream can destroy this object from the callback, so it can't run from the member
+            auto callback = std::move(callback_);
+            callback(std::move(result));
+        }
+
+    private:
+        RecvCallback callback_;
+    };
 } // namespace
 
 Stream::Stream(kagune::Loop &loop, int fd) : loop_(&loop)
 {
     set_fd(fd);
+}
+
+Stream::~Stream()
+{
+    close();
+}
+
+/**
+ * Call the callback for received data
+ */
+void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
+{
+    if (fd() == kInvalidFd)
+    {
+        throw std::system_error(EBADF, std::system_category(), "on_recv");
+    }
+
+    if (recv_ && (recv_->armed() || recv_->parked()))
+    {
+        throw std::system_error(EALREADY, std::system_category(), "on_recv");
+    }
+
+    recv_ = std::make_unique<CallbackRecv>(*loop_, fd(), mode, std::move(callback));
+    recv_->arm();
+}
+
+/**
+ * Write the whole data
+ */
+void Stream::write(std::string_view data, WriteCallback callback)
+{
+    if (fd() == kInvalidFd)
+    {
+        throw std::system_error(EBADF, std::system_category(), "write");
+    }
+
+    if (!write_)
+    {
+        write_ = std::make_unique<detail::WriteOperation>(*loop_, fd());
+    }
+
+    write_->write(data, std::move(callback));
+}
+
+/**
+ * Stop the operations and close the FD
+ */
+void Stream::close()
+{
+    Operation::stop(std::move(recv_));
+    Operation::stop(std::move(write_));
+    Socket::close();
 }
 
 /**
@@ -75,75 +160,222 @@ kagune::Loop *Stream::loop() const
     return loop_;
 }
 
-AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode)
-    : loop_(&loop), fd_(fd), mode_(mode), armed_(false), cancelled_(false)
+RecvOperation::RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode)
+    : Operation(loop, fd), mode_(mode), parked_(false)
 {
 }
 
-/**
- * Submit the accept
- */
-void AcceptOperation::arm()
+RecvOperation::~RecvOperation()
 {
-    io_uring_sqe *sqe = loop_->get_sqe(this);
-
-    if (mode_ == kagune::AcceptMode::Multishot)
+    if (parked_)
     {
-        io_uring_prep_multishot_accept(sqe, fd_, nullptr, nullptr, SOCK_CLOEXEC);
+        loop().buffers().unpark(this);
+    }
+}
+
+/**
+ * Is the operation waiting for a free buffer
+ */
+bool RecvOperation::parked() const
+{
+    return parked_;
+}
+
+/**
+ * A buffer is free again
+ */
+void RecvOperation::resume()
+{
+    parked_ = false;
+    arm();
+}
+
+/**
+ * Fill the SQE
+ */
+void RecvOperation::prepare(io_uring_sqe *sqe)
+{
+    auto &buffers = loop().buffers();
+
+    if (mode_ == kagune::RecvMode::Multishot)
+    {
+        io_uring_prep_recv_multishot(sqe, fd(), nullptr, 0, 0);
     }
     else
     {
-        io_uring_prep_accept(sqe, fd_, nullptr, nullptr, SOCK_CLOEXEC);
+        io_uring_prep_recv(sqe, fd(), nullptr, buffers.buffer_size(), 0);
     }
 
-    armed_ = true;
-}
-
-/**
- * Is there an accept in the kernel
- */
-bool AcceptOperation::armed() const
-{
-    return armed_;
-}
-
-/**
- * Stop the accept
- */
-void AcceptOperation::cancel()
-{
-    cancelled_ = true;
-    loop_->cancel(this);
+    sqe->flags |= IOSQE_BUFFER_SELECT;
+    sqe->buf_group = buffers.group();
 }
 
 /**
  * Decode the CQE
  */
-void AcceptOperation::complete(int res, uint32_t flags)
+void RecvOperation::finish(int res, uint32_t flags)
 {
-    if (!(flags & IORING_CQE_F_MORE))
-    {
-        armed_ = false;
-    }
+    auto &buffers = loop().buffers();
 
-    // Nobody is waiting for this connection anymore
-    if (cancelled_)
+    // Kernel is out of buffers, data waits in the socket until the user gives some back
+    if (res == -ENOBUFS)
     {
-        if (res >= 0)
+        // Callbacks of earlier CQEs may have done it already, then nobody will wake us up
+        if (buffers.available() > 0)
         {
-            ::close(res);
+            arm();
         }
-
-        if (!armed_)
+        else
         {
-            loop_->release(this);
+            parked_ = true;
+            buffers.park(this);
         }
 
         return;
     }
 
+    if (res < 0)
+    {
+        deliver(std::unexpected(std::error_code(-res, std::system_category())));
+        return;
+    }
+
+    kagune::Buffer buffer;
+    if (flags & IORING_CQE_F_BUFFER)
+    {
+        buffer = buffers.take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), res);
+    }
+
+    // Kernel can end a multi shot recv at any time, keep receiving if the connection is still open
+    if (!armed() && mode_ == kagune::RecvMode::Multishot && res > 0)
+    {
+        arm();
+    }
+
+    deliver(std::move(buffer));
+}
+
+/**
+ * Give back the buffer of a stopped recv
+ */
+void RecvOperation::discard(int, uint32_t flags)
+{
+    if (flags & IORING_CQE_F_BUFFER)
+    {
+        auto &buffers = loop().buffers();
+        buffers.take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), 0);
+    }
+}
+
+WriteOperation::WriteOperation(kagune::Loop &loop, int fd) : Operation(loop, fd)
+{
+}
+
+/**
+ * Copy the data to the queue
+ */
+void WriteOperation::write(std::string_view data, WriteCallback callback)
+{
+    writes_.push_back({std::string(data), 0, std::move(callback)});
+
+    // Only one send at a time, so writes can't pass each other
+    if (!armed())
+    {
+        arm();
+    }
+}
+
+/**
+ * Fill the SQE
+ */
+void WriteOperation::prepare(io_uring_sqe *sqe)
+{
+    const PendingWrite &pending = writes_.front();
+
+    io_uring_prep_send(sqe, fd(), pending.data.data() + pending.offset, pending.data.size() - pending.offset, MSG_NOSIGNAL);
+}
+
+/**
+ * Decode the CQE
+ */
+void WriteOperation::finish(int res, uint32_t)
+{
+    // Rest of the queue can't be sent after a failure
+    if (res < 0)
+    {
+        auto failed = std::move(writes_);
+        writes_.clear();
+
+        for (auto &pending : failed)
+        {
+            if (pending.callback)
+            {
+                pending.callback(std::unexpected(std::error_code(-res, std::system_category())));
+            }
+        }
+
+        return;
+    }
+
+    PendingWrite &pending = writes_.front();
+    pending.offset += res;
+
+    // Short send, continue from where it stopped
+    if (res > 0 && pending.offset < pending.data.size())
+    {
+        arm();
+        return;
+    }
+
+    auto done = std::move(pending);
+    writes_.pop_front();
+
+    if (!writes_.empty())
+    {
+        arm();
+    }
+
+    // Stream can destroy this object from the callback, nothing can run after it
+    if (done.callback)
+    {
+        done.callback(done.offset);
+    }
+}
+
+/**
+ * Stopped writes have nothing to free, their memory lives with this object
+ */
+void WriteOperation::discard(int, uint32_t)
+{
+}
+
+AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode)
+    : Operation(loop, fd), mode_(mode)
+{
+}
+
+/**
+ * Fill the SQE
+ */
+void AcceptOperation::prepare(io_uring_sqe *sqe)
+{
+    if (mode_ == kagune::AcceptMode::Multishot)
+    {
+        io_uring_prep_multishot_accept(sqe, fd(), nullptr, nullptr, SOCK_CLOEXEC);
+    }
+    else
+    {
+        io_uring_prep_accept(sqe, fd(), nullptr, nullptr, SOCK_CLOEXEC);
+    }
+}
+
+/**
+ * Decode the CQE
+ */
+void AcceptOperation::finish(int res, uint32_t)
+{
     // Kernel can end a multi shot accept at any time, keep accepting if the listener is still fine
-    if (!armed_ && mode_ == kagune::AcceptMode::Multishot && (res >= 0 || res == -ECONNABORTED))
+    if (!armed() && mode_ == kagune::AcceptMode::Multishot && (res >= 0 || res == -ECONNABORTED))
     {
         arm();
     }
@@ -154,7 +386,18 @@ void AcceptOperation::complete(int res, uint32_t flags)
     }
     else
     {
-        deliver(Stream(*loop_, res));
+        deliver(Stream(loop(), res));
+    }
+}
+
+/**
+ * Nobody is waiting for a connection of a stopped accept
+ */
+void AcceptOperation::discard(int res, uint32_t)
+{
+    if (res >= 0)
+    {
+        ::close(res);
     }
 }
 
@@ -228,14 +471,7 @@ void Listener::on_accept(AcceptCallback callback)
  */
 void Listener::close()
 {
-    // Kernel still has the operation, the loop keeps it until its last CQE
-    if (operation_ && operation_->armed())
-    {
-        operation_->cancel();
-        loop_->retire(std::move(operation_));
-    }
-
-    operation_.reset();
+    Operation::stop(std::move(operation_));
     Socket::close();
 }
 
