@@ -30,21 +30,36 @@ namespace kagune
 
     namespace net
     {
+        // FD value of a socket that is not open
+        inline constexpr int kInvalidFd = -1;
+
         class Socket
         {
         public:
             // Constructor
             Socket();
 
+            // Destructor, closes the FD
+            virtual ~Socket();
+
+            // Socket owns its FD, so it can be moved but not copied
+            Socket(const Socket &) = delete;
+            Socket &operator=(const Socket &) = delete;
+            Socket(Socket &&other) noexcept;
+            Socket &operator=(Socket &&other) noexcept;
+
             // Get protocol type of this socket
             virtual kagune::Protocol proto() = 0;
 
-            // Get && Set FD
-            uint16_t fd();
-            void set_fd(uint16_t fd);
+            // Get && Set FD, set_fd closes the old FD and takes ownership of the new one
+            int fd() const;
+            void set_fd(int fd);
+
+            // Close the FD, safe to call more than once
+            void close();
 
         private:
-            uint16_t fd_;
+            int fd_;
         };
     } // namespace net
 } // namespace kagune
