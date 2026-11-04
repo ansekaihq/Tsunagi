@@ -21,4 +21,8 @@ if(PROJECT_IS_TOP_LEVEL)
     add_executable(sockets examples/sockets.cpp)
     target_link_libraries(sockets PRIVATE kagune)
     target_compile_options(sockets PRIVATE -Wall -Wextra)
+
+    add_executable(udp_echo examples/udp_echo.cpp)
+    target_link_libraries(udp_echo PRIVATE kagune)
+    target_compile_options(udp_echo PRIVATE -Wall -Wextra)
 endif()

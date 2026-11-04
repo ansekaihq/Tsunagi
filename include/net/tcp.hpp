@@ -29,18 +29,10 @@ namespace kagune::net
         namespace detail
         {
             // Submits recvs and decodes their CQEs, subclasses decide how the result is delivered
-            class RecvOperation : public kagune::detail::Operation, public kagune::detail::BufferWaiter
+            class RecvOperation : public kagune::detail::BufferOperation
             {
             public:
                 RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode);
-
-                // Destructor
-                ~RecvOperation() override;
-
-                // Is the operation waiting for a free buffer
-                bool parked() const;
-
-                void resume() override;
 
             protected:
                 // Called for every result, this object can be destroyed during the call if armed() is false
@@ -48,11 +40,9 @@ namespace kagune::net
 
                 void prepare(io_uring_sqe *sqe) override;
                 void finish(int res, uint32_t flags) override;
-                void discard(int res, uint32_t flags) override;
 
             private:
                 kagune::RecvMode mode_;
-                bool parked_;
             };
 
             // Sends queued writes in order, one SQE at a time

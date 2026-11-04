@@ -3,6 +3,7 @@
 #include "core/buffer.hpp"
 #include "core/loop.hpp"
 #include "core/operation.hpp"
+#include "net/address.hpp"
 #include "net/socket.hpp"
 #include "net/tcp.hpp"
 #include "net/udp.hpp"

@@ -161,33 +161,8 @@ kagune::Loop *Stream::loop() const
 }
 
 RecvOperation::RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode)
-    : Operation(loop, fd), mode_(mode), parked_(false)
+    : BufferOperation(loop, fd), mode_(mode)
 {
-}
-
-RecvOperation::~RecvOperation()
-{
-    if (parked_)
-    {
-        loop().buffers().unpark(this);
-    }
-}
-
-/**
- * Is the operation waiting for a free buffer
- */
-bool RecvOperation::parked() const
-{
-    return parked_;
-}
-
-/**
- * A buffer is free again
- */
-void RecvOperation::resume()
-{
-    parked_ = false;
-    arm();
 }
 
 /**
@@ -217,20 +192,9 @@ void RecvOperation::finish(int res, uint32_t flags)
 {
     auto &buffers = loop().buffers();
 
-    // Kernel is out of buffers, data waits in the socket until the user gives some back
     if (res == -ENOBUFS)
     {
-        // Callbacks of earlier CQEs may have done it already, then nobody will wake us up
-        if (buffers.available() > 0)
-        {
-            arm();
-        }
-        else
-        {
-            parked_ = true;
-            buffers.park(this);
-        }
-
+        wait_for_buffer();
         return;
     }
 
@@ -253,18 +217,6 @@ void RecvOperation::finish(int res, uint32_t flags)
     }
 
     deliver(std::move(buffer));
-}
-
-/**
- * Give back the buffer of a stopped recv
- */
-void RecvOperation::discard(int, uint32_t flags)
-{
-    if (flags & IORING_CQE_F_BUFFER)
-    {
-        auto &buffers = loop().buffers();
-        buffers.take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), 0);
-    }
 }
 
 WriteOperation::WriteOperation(kagune::Loop &loop, int fd) : Operation(loop, fd)

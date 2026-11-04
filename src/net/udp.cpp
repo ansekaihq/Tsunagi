@@ -2,22 +2,211 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <sys/socket.h>
 
 #include <cerrno>
-#include <system_error>
+#include <cstring>
+#include <utility>
 
 /**
  * Usings
  */
+using Operation = kagune::detail::Operation;
+
 using UdpSocket = kagune::net::udp::UdpSocket;
+using Datagram = kagune::net::udp::Datagram;
+using RecvOperation = kagune::net::udp::detail::RecvOperation;
+using RecvCallback = kagune::net::udp::RecvCallback;
+using RecvResult = kagune::net::udp::RecvResult;
+using SendOperation = kagune::net::udp::detail::SendOperation;
+using SendCallback = kagune::net::udp::SendCallback;
+
+namespace
+{
+    // Delivers recv results to a callback
+    class CallbackRecv : public RecvOperation
+    {
+    public:
+        CallbackRecv(kagune::Loop &loop, int fd, kagune::RecvMode mode, RecvCallback callback)
+            : RecvOperation(loop, fd, mode), callback_(std::move(callback))
+        {
+        }
+
+    protected:
+        void deliver(RecvResult result) override
+        {
+            if (armed())
+            {
+                callback_(std::move(result));
+                return;
+            }
+
+            // Socket can destroy this object from the callback, so it can't run from the member
+            auto callback = std::move(callback_);
+            callback(std::move(result));
+        }
+
+    private:
+        RecvCallback callback_;
+    };
+} // namespace
+
+RecvOperation::RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode)
+    : BufferOperation(loop, fd), mode_(mode), msg_{}, from_{}
+{
+    msg_.msg_namelen = sizeof(from_);
+
+    // Multi shot writes the address to the buffer, it only needs the size
+    if (mode_ == kagune::RecvMode::Single)
+    {
+        msg_.msg_name = &from_;
+    }
+}
+
+/**
+ * Fill the SQE
+ */
+void RecvOperation::prepare(io_uring_sqe *sqe)
+{
+    if (mode_ == kagune::RecvMode::Multishot)
+    {
+        io_uring_prep_recvmsg_multishot(sqe, fd(), &msg_, 0);
+    }
+    else
+    {
+        io_uring_prep_recvmsg(sqe, fd(), &msg_, 0);
+    }
+
+    sqe->flags |= IOSQE_BUFFER_SELECT;
+    sqe->buf_group = loop().buffers().group();
+}
+
+/**
+ * Decode the CQE
+ */
+void RecvOperation::finish(int res, uint32_t flags)
+{
+    if (res == -ENOBUFS)
+    {
+        wait_for_buffer();
+        return;
+    }
+
+    if (res < 0)
+    {
+        deliver(std::unexpected(std::error_code(-res, std::system_category())));
+        return;
+    }
+
+    auto id = static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT);
+    Datagram datagram = mode_ == kagune::RecvMode::Multishot ? decode_multishot(res, id) : decode_single(res, id);
+
+    // Kernel can end a multi shot recv at any time
+    if (!armed() && mode_ == kagune::RecvMode::Multishot)
+    {
+        arm();
+    }
+
+    deliver(std::move(datagram));
+}
+
+/**
+ * Multi shot puts a header and the address before the payload
+ */
+Datagram RecvOperation::decode_multishot(int res, uint16_t id)
+{
+    auto &buffers = loop().buffers();
+    char *memory = buffers.address(id);
+
+    io_uring_recvmsg_out *out = io_uring_recvmsg_validate(memory, res, &msg_);
+    auto *payload = static_cast<char *>(io_uring_recvmsg_payload(out, &msg_));
+
+    sockaddr_in from{};
+    std::memcpy(&from, io_uring_recvmsg_name(out), sizeof(from));
+
+    return {buffers.take(id, io_uring_recvmsg_payload_length(out, res, &msg_), payload - memory),
+            kagune::net::Address(from),
+            (out->flags & MSG_TRUNC) != 0};
+}
+
+/**
+ * Single shot puts only the payload to the buffer and the rest to the msghdr
+ */
+Datagram RecvOperation::decode_single(int res, uint16_t id)
+{
+    return {loop().buffers().take(id, res), kagune::net::Address(from_), (msg_.msg_flags & MSG_TRUNC) != 0};
+}
+
+SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd)
+{
+}
+
+/**
+ * Copy the packet to the queue
+ */
+void SendOperation::send(std::string_view data, const kagune::net::Address &to, SendCallback callback)
+{
+    sends_.push_back({std::string(data), to, std::move(callback)});
+
+    if (!armed())
+    {
+        arm();
+    }
+}
+
+/**
+ * Fill the SQE
+ */
+void SendOperation::prepare(io_uring_sqe *sqe)
+{
+    const PendingSend &pending = sends_.front();
+
+    io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL,
+                         reinterpret_cast<const sockaddr *>(&pending.to.native()), sizeof(sockaddr_in));
+}
+
+/**
+ * Decode the CQE
+ */
+void SendOperation::finish(int res, uint32_t)
+{
+    auto done = std::move(sends_.front());
+    sends_.pop_front();
+
+    if (!sends_.empty())
+    {
+        arm();
+    }
+
+    if (!done.callback)
+    {
+        return;
+    }
+
+    // Socket can destroy this object from the callback, nothing can run after it
+    if (res < 0)
+    {
+        done.callback(std::unexpected(std::error_code(-res, std::system_category())));
+    }
+    else
+    {
+        done.callback(static_cast<std::size_t>(res));
+    }
+}
+
+/**
+ * Stopped sends have nothing to free, their memory lives with this object
+ */
+void SendOperation::discard(int, uint32_t)
+{
+}
 
 /**
  * Bind an port
  */
-UdpSocket UdpSocket::bind(uint16_t port)
+UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port)
 {
     UdpSocket socket;
+    socket.loop_ = &loop;
 
     // Socket owns the FD from here, so failures below close it
     socket.set_fd(::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0));
@@ -37,6 +226,58 @@ UdpSocket UdpSocket::bind(uint16_t port)
     }
 
     return socket;
+}
+
+UdpSocket::~UdpSocket()
+{
+    close();
+}
+
+/**
+ * Call the callback for received packets
+ */
+void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
+{
+    if (fd() == kInvalidFd)
+    {
+        throw std::system_error(EBADF, std::system_category(), "on_recv");
+    }
+
+    if (recv_ && (recv_->armed() || recv_->parked()))
+    {
+        throw std::system_error(EALREADY, std::system_category(), "on_recv");
+    }
+
+    recv_ = std::make_unique<CallbackRecv>(*loop_, fd(), mode, std::move(callback));
+    recv_->arm();
+}
+
+/**
+ * Send a packet
+ */
+void UdpSocket::send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback)
+{
+    if (fd() == kInvalidFd)
+    {
+        throw std::system_error(EBADF, std::system_category(), "send_to");
+    }
+
+    if (!send_)
+    {
+        send_ = std::make_unique<detail::SendOperation>(*loop_, fd());
+    }
+
+    send_->send(data, to, std::move(callback));
+}
+
+/**
+ * Stop the operations and close the FD
+ */
+void UdpSocket::close()
+{
+    Operation::stop(std::move(recv_));
+    Operation::stop(std::move(send_));
+    Socket::close();
 }
 
 /**

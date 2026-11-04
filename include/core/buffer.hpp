@@ -26,7 +26,7 @@ namespace kagune
         // Empty buffer
         Buffer();
 
-        Buffer(detail::BufferRing *ring, uint16_t id, std::size_t size);
+        Buffer(detail::BufferRing *ring, uint16_t id, std::size_t size, std::size_t offset = 0);
 
         // Destructor
         ~Buffer();
@@ -50,6 +50,7 @@ namespace kagune
         detail::BufferRing *ring_;
         uint16_t id_;
         std::size_t size_;
+        std::size_t offset_; // Where the bytes start in the memory
     };
 
     namespace detail
@@ -88,10 +89,10 @@ namespace kagune
             unsigned available() const;
 
             // Take the buffer that a CQE reports
-            Buffer take(uint16_t id, std::size_t size);
+            Buffer take(uint16_t id, std::size_t size, std::size_t offset = 0);
 
             // Get the memory of a buffer
-            const char *address(uint16_t id) const;
+            char *address(uint16_t id) const;
 
             // Give a buffer back to the kernel
             void recycle(uint16_t id);
@@ -101,8 +102,6 @@ namespace kagune
             void unpark(BufferWaiter *waiter);
 
         private:
-            char *mutable_address(uint16_t id) const;
-
             io_uring &ring_;
             io_uring_buf_ring *buf_ring_;
             std::unique_ptr<char[]> memory_;

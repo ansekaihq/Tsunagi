@@ -16,11 +16,12 @@ using BufferWaiter = kagune::detail::BufferWaiter;
  */
 constexpr uint16_t kBufferGroup = 0;
 
-Buffer::Buffer() : ring_(nullptr), id_(0), size_(0)
+Buffer::Buffer() : ring_(nullptr), id_(0), size_(0), offset_(0)
 {
 }
 
-Buffer::Buffer(BufferRing *ring, uint16_t id, std::size_t size) : ring_(ring), id_(id), size_(size)
+Buffer::Buffer(BufferRing *ring, uint16_t id, std::size_t size, std::size_t offset)
+    : ring_(ring), id_(id), size_(size), offset_(offset)
 {
 }
 
@@ -33,7 +34,7 @@ Buffer::~Buffer()
  * Move
  */
 Buffer::Buffer(Buffer &&other) noexcept
-    : ring_(std::exchange(other.ring_, nullptr)), id_(other.id_), size_(std::exchange(other.size_, 0))
+    : ring_(std::exchange(other.ring_, nullptr)), id_(other.id_), size_(std::exchange(other.size_, 0)), offset_(other.offset_)
 {
 }
 
@@ -45,6 +46,7 @@ Buffer &Buffer::operator=(Buffer &&other) noexcept
         ring_ = std::exchange(other.ring_, nullptr);
         id_ = other.id_;
         size_ = std::exchange(other.size_, 0);
+        offset_ = other.offset_;
     }
 
     return *this;
@@ -60,7 +62,7 @@ std::string_view Buffer::data() const
         return {};
     }
 
-    return {ring_->address(id_), size_};
+    return {ring_->address(id_) + offset_, size_};
 }
 
 std::size_t Buffer::size() const { return size_; }
@@ -111,22 +113,17 @@ unsigned BufferRing::available() const { return available_; }
 /**
  * Take the buffer that a CQE reports
  */
-Buffer BufferRing::take(uint16_t id, std::size_t size)
+Buffer BufferRing::take(uint16_t id, std::size_t size, std::size_t offset)
 {
     available_--;
 
-    return Buffer(this, id, size);
+    return Buffer(this, id, size, offset);
 }
 
 /**
  * Get the memory of a buffer
  */
-const char *BufferRing::address(uint16_t id) const
-{
-    return mutable_address(id);
-}
-
-char *BufferRing::mutable_address(uint16_t id) const
+char *BufferRing::address(uint16_t id) const
 {
     return memory_.get() + std::size_t(id) * buffer_size_;
 }
@@ -136,7 +133,7 @@ char *BufferRing::mutable_address(uint16_t id) const
  */
 void BufferRing::recycle(uint16_t id)
 {
-    io_uring_buf_ring_add(buf_ring_, mutable_address(id), buffer_size_, id, io_uring_buf_ring_mask(count_), 0);
+    io_uring_buf_ring_add(buf_ring_, address(id), buffer_size_, id, io_uring_buf_ring_mask(count_), 0);
     io_uring_buf_ring_advance(buf_ring_, 1);
     available_++;
 
