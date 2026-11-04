@@ -4,9 +4,20 @@
 
 int main()
 {
-    auto listener = kagune::net::tcp::Listener::listen(8080);
-    auto socket = kagune::net::udp::UdpSocket::bind(8081);
+    kagune::Loop loop;
 
-    std::cout << "tcp fd: " << listener.fd() << std::endl;
-    std::cout << "udp fd: " << socket.fd() << std::endl;
+    auto listener = kagune::net::tcp::Listener::listen(loop, 8080);
+
+    listener.on_accept([](kagune::net::tcp::AcceptResult stream)
+    {
+        if (!stream)
+        {
+            std::cerr << "accept failed: " << stream.error().message() << std::endl;
+            return;
+        }
+
+        std::cout << "accepted fd: " << stream->fd() << std::endl;
+    });
+
+    loop.run();
 }

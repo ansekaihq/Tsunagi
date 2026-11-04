@@ -15,7 +15,7 @@ using Completion = kagune::detail::Completion;
  */
 constexpr unsigned kCqMultiplier = 4; // Multi shot operations make more CQEs than SQEs
 
-Loop::Loop(unsigned entries) : running_(false), pending_(0)
+Loop::Loop(unsigned entries) : running_(false), stopping_(false), pending_(0)
 {
     io_uring_params params{};
     params.flags = IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN | IORING_SETUP_TASKRUN_FLAG |
@@ -34,12 +34,17 @@ Loop::~Loop()
     io_uring_queue_exit(&ring_);
 }
 
+void Loop::Canceller::complete(int, uint32_t)
+{
+}
+
 /**
  * Run until stop or no work left
  */
 void Loop::run()
 {
     running_ = true;
+    stopping_ = false;
 
     while (running_ && (pending_ > 0 || !next_ticks_.empty()))
     {
@@ -47,6 +52,7 @@ void Loop::run()
     }
 
     running_ = false;
+    stopping_ = false;
 }
 
 /**
@@ -54,6 +60,7 @@ void Loop::run()
  */
 void Loop::stop()
 {
+    stopping_ = running_;
     running_ = false;
 }
 
@@ -95,14 +102,39 @@ io_uring_sqe *Loop::get_sqe(Completion *completion)
 }
 
 /**
+ * Cancel an operation
+ */
+void Loop::cancel(Completion *completion)
+{
+    io_uring_prep_cancel(get_sqe(&canceller_), completion, 0);
+}
+
+/**
+ * Keep a completion alive
+ */
+void Loop::retire(std::unique_ptr<Completion> completion)
+{
+    Completion *key = completion.get();
+    retired_.emplace(key, std::move(completion));
+}
+
+/**
+ * Free a retired completion
+ */
+void Loop::release(Completion *completion)
+{
+    retired_.erase(completion);
+}
+
+/**
  * Submit and dispatch
  */
 void Loop::wait()
 {
     run_ticks();
 
-    // Ticks must not wait for the kernel, and nothing will come without pending operations
-    unsigned wait_nr = (next_ticks_.empty() && pending_ > 0) ? 1 : 0;
+    // Ticks and stop must not wait for the kernel, and nothing will come without pending operations
+    unsigned wait_nr = (next_ticks_.empty() && pending_ > 0 && !stopping_) ? 1 : 0;
 
     int ret = io_uring_submit_and_wait(&ring_, wait_nr);
     if (ret < 0 && ret != -EINTR && ret != -EAGAIN && ret != -EBUSY)

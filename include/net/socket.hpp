@@ -56,7 +56,7 @@ namespace kagune
             void set_fd(int fd);
 
             // Close the FD, safe to call more than once
-            void close();
+            virtual void close();
 
         private:
             int fd_;

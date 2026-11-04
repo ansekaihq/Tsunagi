@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
+#include <unordered_map>
 
 namespace kagune
 {
@@ -51,10 +53,26 @@ namespace kagune
         // Get an SQE that reports to completion, submits the queue when it is full
         io_uring_sqe *get_sqe(detail::Completion *completion);
 
+        // Cancel an operation, it still gets a final CQE
+        void cancel(detail::Completion *completion);
+
+        // Keep a completion alive until release() or the end of the loop, for owners that can't wait for its last CQE
+        void retire(std::unique_ptr<detail::Completion> completion);
+
+        // Free a retired completion
+        void release(detail::Completion *completion);
+
         // Submit the queue and dispatch completions, blocks only if there is nothing else to do
         void wait();
 
     private:
+        // Target of cancel SQEs, their result does not matter
+        class Canceller : public detail::Completion
+        {
+        public:
+            void complete(int res, uint32_t flags) override;
+        };
+
         // Run the ticks that are queued before this call
         void run_ticks();
 
@@ -63,7 +81,10 @@ namespace kagune
 
         io_uring ring_;
         bool running_;
+        bool stopping_; // stop() is called and run() must not block anymore
         std::size_t pending_; // Operations that will produce at least one more CQE
         std::deque<std::function<void()>> next_ticks_;
+        std::unordered_map<detail::Completion *, std::unique_ptr<detail::Completion>> retired_;
+        Canceller canceller_;
     };
 } // namespace kagune
