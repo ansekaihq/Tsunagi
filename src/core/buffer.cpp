@@ -1,6 +1,10 @@
 #include "core/buffer.hpp"
 
+#include <linux/mman.h>
+#include <sys/mman.h>
+
 #include <algorithm>
+#include <cerrno>
 #include <system_error>
 #include <utility>
 
@@ -15,6 +19,7 @@ using BufferWaiter = kagune::detail::BufferWaiter;
  * Constants
  */
 constexpr uint16_t kBufferGroup = 0;
+constexpr std::size_t kHugePageSize = 2 * 1024 * 1024;
 
 Buffer::Buffer() : ring_(nullptr), id_(0), size_(0), offset_(0)
 {
@@ -82,13 +87,36 @@ void Buffer::reset()
 }
 
 BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size)
-    : ring_(ring), buf_ring_(nullptr), memory_(std::make_unique_for_overwrite<char[]>(std::size_t(count) * buffer_size)),
-      count_(count), buffer_size_(buffer_size), available_(0)
+    : ring_(ring), buf_ring_(nullptr), memory_(nullptr), memory_size_(0), huge_pages_(false), count_(count),
+      buffer_size_(buffer_size), available_(0)
 {
+    std::size_t size = std::size_t(count) * buffer_size;
+    memory_size_ = (size + kHugePageSize - 1) / kHugePageSize * kHugePageSize;
+
+    void *memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB, -1, 0);
+    huge_pages_ = memory != MAP_FAILED;
+
+    // Reserved pool is empty by default, transparent huge pages don't need one
+    if (!huge_pages_)
+    {
+        memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (memory == MAP_FAILED)
+        {
+            throw std::system_error(errno, std::system_category(), "mmap");
+        }
+
+        ::madvise(memory, memory_size_, MADV_HUGEPAGE);
+    }
+
+    memory_ = static_cast<char *>(memory);
+
     int ret = 0;
     buf_ring_ = io_uring_setup_buf_ring(&ring_, count_, kBufferGroup, 0, &ret);
     if (buf_ring_ == nullptr)
     {
+        // Destructor does not run if the constructor throws
+        ::munmap(memory_, memory_size_);
         throw std::system_error(-ret, std::system_category(), "io_uring_setup_buf_ring");
     }
 
@@ -101,6 +129,7 @@ BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size)
 BufferRing::~BufferRing()
 {
     io_uring_free_buf_ring(&ring_, buf_ring_, count_, kBufferGroup);
+    ::munmap(memory_, memory_size_);
 }
 
 /**
@@ -108,6 +137,7 @@ BufferRing::~BufferRing()
  */
 uint16_t BufferRing::group() const { return kBufferGroup; }
 unsigned BufferRing::buffer_size() const { return buffer_size_; }
+bool BufferRing::huge_pages() const { return huge_pages_; }
 unsigned BufferRing::available() const { return available_; }
 
 /**
@@ -125,7 +155,7 @@ Buffer BufferRing::take(uint16_t id, std::size_t size, std::size_t offset)
  */
 char *BufferRing::address(uint16_t id) const
 {
-    return memory_.get() + std::size_t(id) * buffer_size_;
+    return memory_ + std::size_t(id) * buffer_size_;
 }
 
 /**

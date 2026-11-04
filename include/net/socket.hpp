@@ -30,8 +30,8 @@ namespace kagune
 
     enum class WriteMode
     {
-        Copy,
-        Zerocopy // Soon
+        Normal, // Kernel copies the data to the socket
+        Zctx    // NIC reads the data from user memory, it pays off with big writes
     };
 
     namespace net

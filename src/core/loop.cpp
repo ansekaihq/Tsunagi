@@ -42,6 +42,8 @@ Loop::Loop(unsigned entries, unsigned buffer_count, unsigned buffer_size) : runn
 
 Loop::~Loop()
 {
+    // Retired operations can hold buffers
+    retired_.clear();
     buffers_.reset();
     io_uring_queue_exit(&ring_);
 }

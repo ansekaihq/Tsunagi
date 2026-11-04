@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <memory>
 #include <string_view>
 
 namespace kagune
@@ -85,6 +84,9 @@ namespace kagune
             // Get size of a single buffer
             unsigned buffer_size() const;
 
+            // Is the memory on reserved huge pages, otherwise it asks for transparent huge pages
+            bool huge_pages() const;
+
             // Get count of buffers that are not with the user, the kernel may have used some of them already
             unsigned available() const;
 
@@ -104,7 +106,9 @@ namespace kagune
         private:
             io_uring &ring_;
             io_uring_buf_ring *buf_ring_;
-            std::unique_ptr<char[]> memory_;
+            char *memory_;
+            std::size_t memory_size_;
+            bool huge_pages_;
             unsigned count_;
             unsigned buffer_size_;
             unsigned available_;

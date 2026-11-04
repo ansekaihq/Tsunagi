@@ -56,7 +56,7 @@ void worker(unsigned id)
     std::unordered_map<int, Client> clients;
 
     listener.on_accept([&](AcceptResult result)
-    {
+                       {
         if (!result)
         {
             std::cerr << "accept failed: " << result.error().message() << std::endl;
@@ -87,12 +87,15 @@ void worker(unsigned id)
             client.request.clear();
 
             // Close after the response is sent
-            client.stream.write(response, [&clients, fd](WriteResult)
+            client.stream.write(response, [&clients, fd](WriteResult result)
             {
-                clients.erase(fd);
-            });
-        });
-    });
+                // A cancelled write can arrive after the FD is reused
+                if (result)
+                {
+                    clients.erase(fd);
+                }
+            }, kagune::WriteMode::Zctx);
+        }); });
 
     loop.run();
 }
@@ -105,7 +108,7 @@ int main()
     for (unsigned id = 0; id < count; id++)
     {
         workers.emplace_back([id]
-        {
+                             {
             try
             {
                 worker(id);
@@ -113,8 +116,7 @@ int main()
             catch (const std::system_error &error)
             {
                 std::cerr << "worker " << id << " failed: " << error.what() << std::endl;
-            }
-        });
+            } });
     }
 
     std::cout << count << " workers are listening on http://localhost:" << kPort << std::endl;

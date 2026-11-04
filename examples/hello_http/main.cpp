@@ -70,9 +70,13 @@ int main()
             client.request.clear();
 
             // Close after the response is sent
-            client.stream.write(kResponse, [&clients, fd](WriteResult)
+            client.stream.write(kResponse, [&clients, fd](WriteResult result)
             {
-                clients.erase(fd);
+                // A cancelled write can arrive after the FD is reused
+                if (result)
+                {
+                    clients.erase(fd);
+                }
             });
         });
     });

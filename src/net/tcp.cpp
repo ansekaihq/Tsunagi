@@ -119,7 +119,21 @@ void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
 /**
  * Write the whole data
  */
-void Stream::write(std::string_view data, WriteCallback callback)
+void Stream::write(std::string_view data, WriteCallback callback, kagune::WriteMode mode)
+{
+    enqueue(data, kagune::Buffer(), std::move(callback), mode);
+}
+
+void Stream::write(kagune::Buffer buffer, WriteCallback callback, kagune::WriteMode mode)
+{
+    std::string_view data = buffer.data();
+    enqueue(data, std::move(buffer), std::move(callback), mode);
+}
+
+/**
+ * Add to the write queue
+ */
+void Stream::enqueue(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode)
 {
     if (fd() == kInvalidFd)
     {
@@ -131,7 +145,7 @@ void Stream::write(std::string_view data, WriteCallback callback)
         write_ = std::make_unique<detail::WriteOperation>(*loop_, fd());
     }
 
-    write_->write(data, std::move(callback));
+    write_->write(data, std::move(owner), std::move(callback), mode);
 }
 
 /**
@@ -219,16 +233,16 @@ void RecvOperation::finish(int res, uint32_t flags)
     deliver(std::move(buffer));
 }
 
-WriteOperation::WriteOperation(kagune::Loop &loop, int fd) : Operation(loop, fd)
+WriteOperation::WriteOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
 {
 }
 
 /**
- * Copy the data to the queue
+ * Add to the queue
  */
-void WriteOperation::write(std::string_view data, WriteCallback callback)
+void WriteOperation::write(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode)
 {
-    writes_.push_back({std::string(data), 0, std::move(callback)});
+    writes_.push_back({data, std::move(owner), mode, 0, std::move(callback)});
 
     // Only one send at a time, so writes can't pass each other
     if (!armed())
@@ -243,29 +257,42 @@ void WriteOperation::write(std::string_view data, WriteCallback callback)
 void WriteOperation::prepare(io_uring_sqe *sqe)
 {
     const PendingWrite &pending = writes_.front();
+    std::string_view rest = pending.data.substr(pending.offset);
 
-    io_uring_prep_send(sqe, fd(), pending.data.data() + pending.offset, pending.data.size() - pending.offset, MSG_NOSIGNAL);
+    if (pending.mode == kagune::WriteMode::Zctx)
+    {
+        io_uring_prep_send_zc(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL, 0);
+    }
+    else
+    {
+        io_uring_prep_send(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL);
+    }
 }
 
 /**
  * Decode the CQE
  */
-void WriteOperation::finish(int res, uint32_t)
+void WriteOperation::finish(int res, uint32_t flags)
+{
+    // Kernel still uses the memory of a zero copy send, a notification will follow
+    if (flags & IORING_CQE_F_MORE)
+    {
+        sent_ = res;
+        return;
+    }
+
+    advance((flags & IORING_CQE_F_NOTIF) ? sent_ : res);
+}
+
+/**
+ * Handle the result of a send
+ */
+void WriteOperation::advance(int res)
 {
     // Rest of the queue can't be sent after a failure
     if (res < 0)
     {
-        auto failed = std::move(writes_);
-        writes_.clear();
-
-        for (auto &pending : failed)
-        {
-            if (pending.callback)
-            {
-                pending.callback(std::unexpected(std::error_code(-res, std::system_category())));
-            }
-        }
-
+        fail(-res);
         return;
     }
 
@@ -295,10 +322,31 @@ void WriteOperation::finish(int res, uint32_t)
 }
 
 /**
- * Stopped writes have nothing to free, their memory lives with this object
+ * Fail everything in the queue
+ */
+void WriteOperation::fail(int error)
+{
+    auto failed = std::move(writes_);
+    writes_.clear();
+
+    for (auto &pending : failed)
+    {
+        if (pending.callback)
+        {
+            pending.callback(std::unexpected(std::error_code(error, std::system_category())));
+        }
+    }
+}
+
+/**
+ * The last CQE means that the kernel left the memory, now the user can free it
  */
 void WriteOperation::discard(int, uint32_t)
 {
+    if (!armed())
+    {
+        fail(ECANCELED);
+    }
 }
 
 AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode)

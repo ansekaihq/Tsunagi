@@ -136,16 +136,16 @@ Datagram RecvOperation::decode_single(int res, uint16_t id)
     return {loop().buffers().take(id, res), kagune::net::Address(from_), (msg_.msg_flags & MSG_TRUNC) != 0};
 }
 
-SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd)
+SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
 {
 }
 
 /**
- * Copy the packet to the queue
+ * Add to the queue
  */
-void SendOperation::send(std::string_view data, const kagune::net::Address &to, SendCallback callback)
+void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
 {
-    sends_.push_back({std::string(data), to, std::move(callback)});
+    sends_.push_back({data, std::move(owner), to, mode, std::move(callback)});
 
     if (!armed())
     {
@@ -159,15 +159,38 @@ void SendOperation::send(std::string_view data, const kagune::net::Address &to, 
 void SendOperation::prepare(io_uring_sqe *sqe)
 {
     const PendingSend &pending = sends_.front();
+    auto *addr = reinterpret_cast<const sockaddr *>(&pending.to.native());
 
-    io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL,
-                         reinterpret_cast<const sockaddr *>(&pending.to.native()), sizeof(sockaddr_in));
+    if (pending.mode == kagune::WriteMode::Zctx)
+    {
+        io_uring_prep_send_zc(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0);
+        io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
+    }
+    else
+    {
+        io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, addr, sizeof(sockaddr_in));
+    }
 }
 
 /**
  * Decode the CQE
  */
-void SendOperation::finish(int res, uint32_t)
+void SendOperation::finish(int res, uint32_t flags)
+{
+    // Kernel still uses the memory of a zero copy send, a notification will follow
+    if (flags & IORING_CQE_F_MORE)
+    {
+        sent_ = res;
+        return;
+    }
+
+    advance((flags & IORING_CQE_F_NOTIF) ? sent_ : res);
+}
+
+/**
+ * Handle the result of a send
+ */
+void SendOperation::advance(int res)
 {
     auto done = std::move(sends_.front());
     sends_.pop_front();
@@ -194,10 +217,25 @@ void SendOperation::finish(int res, uint32_t)
 }
 
 /**
- * Stopped sends have nothing to free, their memory lives with this object
+ * The last CQE means that the kernel left the memory, now the user can free it
  */
 void SendOperation::discard(int, uint32_t)
 {
+    if (armed())
+    {
+        return;
+    }
+
+    auto failed = std::move(sends_);
+    sends_.clear();
+
+    for (auto &pending : failed)
+    {
+        if (pending.callback)
+        {
+            pending.callback(std::unexpected(std::error_code(ECANCELED, std::system_category())));
+        }
+    }
 }
 
 /**
@@ -255,7 +293,21 @@ void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
 /**
  * Send a packet
  */
-void UdpSocket::send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback)
+void UdpSocket::send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+{
+    enqueue(data, kagune::Buffer(), to, std::move(callback), mode);
+}
+
+void UdpSocket::send_to(kagune::Buffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+{
+    std::string_view data = buffer.data();
+    enqueue(data, std::move(buffer), to, std::move(callback), mode);
+}
+
+/**
+ * Add to the send queue
+ */
+void UdpSocket::enqueue(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
 {
     if (fd() == kInvalidFd)
     {
@@ -267,7 +319,7 @@ void UdpSocket::send_to(std::string_view data, const kagune::net::Address &to, S
         send_ = std::make_unique<detail::SendOperation>(*loop_, fd());
     }
 
-    send_->send(data, to, std::move(callback));
+    send_->send(data, std::move(owner), to, std::move(callback), mode);
 }
 
 /**

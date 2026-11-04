@@ -13,7 +13,6 @@
 #include <expected>
 #include <functional>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -68,8 +67,8 @@ namespace kagune::net
             public:
                 SendOperation(kagune::Loop &loop, int fd);
 
-                // Copy the packet to the queue
-                void send(std::string_view data, const kagune::net::Address &to, SendCallback callback);
+                // Add to the queue, owner keeps data alive when it comes from a received buffer
+                void send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode);
 
             protected:
                 void prepare(io_uring_sqe *sqe) override;
@@ -79,12 +78,18 @@ namespace kagune::net
             private:
                 struct PendingSend
                 {
-                    std::string data;
+                    std::string_view data;
+                    kagune::Buffer owner;
                     kagune::net::Address to;
+                    kagune::WriteMode mode;
                     SendCallback callback;
                 };
 
+                // Handle the result of a send
+                void advance(int res);
+
                 std::deque<PendingSend> sends_;
+                int sent_; // Result of a zero copy send, it waits for the notification
             };
         } // namespace detail
 
@@ -105,17 +110,24 @@ namespace kagune::net
             // Multishot keeps calling it until an error, Single calls it once
             void on_recv(RecvCallback callback, kagune::RecvMode mode = kagune::RecvMode::Multishot); // Multi shot as default
 
-            // Send a packet, it is copied so it doesn't have to stay alive, throws std::system_error if the socket is closed
+            // Send a packet without copying it, throws std::system_error if the socket is closed
+            // Data must stay alive until the callback, it is called once for every send, also after close()
             // A failed packet does not affect the next ones
-            void send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback = {});
+            void send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
 
-            // Stop the operations and close the FD, callbacks of unfinished sends are not called
+            // Send a received buffer, the socket keeps it alive
+            void send_to(kagune::Buffer buffer, const kagune::net::Address &to, SendCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
+
+            // Stop the operations and close the FD, unfinished sends fail with ECANCELED
             void close() override;
 
             kagune::Protocol proto() override;
 
         private:
             UdpSocket() = default;
+
+            // Add to the send queue
+            void enqueue(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode);
 
             kagune::Loop *loop_ = nullptr;
             std::unique_ptr<detail::RecvOperation> recv_;

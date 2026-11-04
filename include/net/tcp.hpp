@@ -10,7 +10,6 @@
 #include <expected>
 #include <functional>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -51,8 +50,8 @@ namespace kagune::net
             public:
                 WriteOperation(kagune::Loop &loop, int fd);
 
-                // Copy the data to the queue
-                void write(std::string_view data, WriteCallback callback);
+                // Add to the queue, owner keeps data alive when it comes from a received buffer
+                void write(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode);
 
             protected:
                 void prepare(io_uring_sqe *sqe) override;
@@ -62,12 +61,21 @@ namespace kagune::net
             private:
                 struct PendingWrite
                 {
-                    std::string data;
+                    std::string_view data;
+                    kagune::Buffer owner;
+                    kagune::WriteMode mode;
                     std::size_t offset;
                     WriteCallback callback;
                 };
 
+                // Handle the result of a send
+                void advance(int res);
+
+                // Fail everything in the queue, this object can be destroyed during the call
+                void fail(int error);
+
                 std::deque<PendingWrite> writes_;
+                int sent_; // Result of a zero copy send, it waits for the notification
             };
         } // namespace detail
 
@@ -88,11 +96,15 @@ namespace kagune::net
             // Multishot keeps calling it until the connection ends, Single calls it once
             void on_recv(RecvCallback callback, kagune::RecvMode mode = kagune::RecvMode::Multishot); // Multi shot as default
 
-            // Write the whole data, it is copied so it doesn't have to stay alive, throws std::system_error if the stream is closed
+            // Write the whole data without copying it, throws std::system_error if the stream is closed
+            // Data must stay alive until the callback, it is called once for every write, also after close()
             // Writes are sent in the order of the calls
-            void write(std::string_view data, WriteCallback callback = {});
+            void write(std::string_view data, WriteCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
 
-            // Stop the operations and close the FD, callbacks of unfinished writes are not called
+            // Write a received buffer, the stream keeps it alive
+            void write(kagune::Buffer buffer, WriteCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
+
+            // Stop the operations and close the FD, unfinished writes fail with ECANCELED
             void close() override;
 
             kagune::Protocol proto() override;
@@ -101,6 +113,9 @@ namespace kagune::net
             kagune::Loop *loop() const;
 
         private:
+            // Add to the write queue
+            void enqueue(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode);
+
             kagune::Loop *loop_;
             std::unique_ptr<detail::RecvOperation> recv_;
             std::unique_ptr<detail::WriteOperation> write_;
