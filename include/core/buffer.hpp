@@ -13,6 +13,13 @@ namespace kagune
     inline constexpr unsigned kDefaultBufferCount = 1024;
     inline constexpr unsigned kDefaultBufferSize = 16 * 1024;
 
+    enum class HugePageMode
+    {
+        Auto,    // Reserved huge pages if the pool has them, otherwise transparent huge pages
+        Hugetlb, // Only reserved huge pages, fails if the pool is empty
+        Off      // Normal pages
+    };
+
     namespace detail
     {
         class BufferRing;
@@ -69,7 +76,7 @@ namespace kagune
         {
         public:
             // Constructor, throws std::system_error on failure
-            BufferRing(io_uring &ring, unsigned count, unsigned buffer_size);
+            BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode mode);
 
             // Destructor
             ~BufferRing();

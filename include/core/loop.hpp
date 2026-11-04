@@ -34,7 +34,7 @@ namespace kagune
     {
     public:
         // Constructor, throws std::system_error on failure
-        explicit Loop(unsigned entries = kDefaultEntries, unsigned buffer_count = kDefaultBufferCount, unsigned buffer_size = kDefaultBufferSize);
+        explicit Loop(unsigned entries = kDefaultEntries, unsigned buffer_count = kDefaultBufferCount, unsigned buffer_size = kDefaultBufferSize, HugePageMode huge_page_mode = HugePageMode::Auto);
 
         // Destructor
         ~Loop();

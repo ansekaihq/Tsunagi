@@ -86,27 +86,38 @@ void Buffer::reset()
     }
 }
 
-BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size)
+BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode mode)
     : ring_(ring), buf_ring_(nullptr), memory_(nullptr), memory_size_(0), huge_pages_(false), count_(count),
       buffer_size_(buffer_size), available_(0)
 {
     std::size_t size = std::size_t(count) * buffer_size;
     memory_size_ = (size + kHugePageSize - 1) / kHugePageSize * kHugePageSize;
 
-    void *memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB, -1, 0);
+    void *memory = MAP_FAILED;
+
+    if (mode != HugePageMode::Off)
+    {
+        memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB, -1, 0);
+    }
+
     huge_pages_ = memory != MAP_FAILED;
 
-    // Reserved pool is empty by default, transparent huge pages don't need one
     if (!huge_pages_)
     {
+        if (mode == HugePageMode::Hugetlb)
+        {
+            throw std::system_error(errno, std::system_category(), "mmap hugetlb");
+        }
+
         memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (memory == MAP_FAILED)
         {
             throw std::system_error(errno, std::system_category(), "mmap");
         }
 
-        ::madvise(memory, memory_size_, MADV_HUGEPAGE);
+        // Reserved pool is empty by default, transparent huge pages don't need one
+        ::madvise(memory, memory_size_, mode == HugePageMode::Auto ? MADV_HUGEPAGE : MADV_NOHUGEPAGE);
     }
 
     memory_ = static_cast<char *>(memory);
