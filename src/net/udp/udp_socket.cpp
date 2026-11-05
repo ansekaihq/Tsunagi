@@ -24,7 +24,7 @@ using CallbackRecv = kagune::detail::CallbackOperation<RecvOperation, RecvResult
 /**
  * Bind an port
  */
-UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port)
+UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port, kagune::PortMode port_mode)
 {
     UdpSocket socket;
     socket.loop_ = &loop;
@@ -34,6 +34,13 @@ UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port)
     if (socket.fd() == kInvalidFd)
     {
         throw std::system_error(errno, std::system_category(), "socket");
+    }
+
+    int reuse = 1;
+    if (port_mode == kagune::PortMode::Shared &&
+        ::setsockopt(socket.fd(), SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse)) < 0)
+    {
+        throw std::system_error(errno, std::system_category(), "setsockopt");
     }
 
     sockaddr_in addr{};

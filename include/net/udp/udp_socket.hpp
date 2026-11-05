@@ -17,7 +17,7 @@ namespace kagune::net::udp
     {
     public:
         // Bind an port, throws std::system_error on failure
-        static UdpSocket bind(kagune::Loop &loop, uint16_t port);
+        static UdpSocket bind(kagune::Loop &loop, uint16_t port, kagune::PortMode port_mode = kagune::PortMode::Exclusive); // Exclusive as default
 
         // Destructor, stops the operations
         ~UdpSocket() override;

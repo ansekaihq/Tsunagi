@@ -172,3 +172,60 @@ KAGUNE_TEST(shared_port_can_be_used_twice)
     KAGUNE_CHECK(second.fd() >= 0);
     KAGUNE_CHECK(error_of([&] { Listener::listen(loop, port); }) == EADDRINUSE);
 }
+
+KAGUNE_TEST(shared_udp_port_can_be_used_twice)
+{
+    Loop loop(kSmallLoop);
+
+    auto first = UdpSocket::bind(loop, 0, kagune::PortMode::Shared);
+    uint16_t port = port_of(first.fd());
+    auto second = UdpSocket::bind(loop, port, kagune::PortMode::Shared);
+
+    KAGUNE_CHECK(second.fd() >= 0);
+    KAGUNE_CHECK(error_of([&] { UdpSocket::bind(loop, port); }) == EADDRINUSE);
+}
+
+KAGUNE_TEST(shared_udp_port_gets_packets_on_every_socket)
+{
+    Loop loop({.entries = 64, .buffer_count = 64, .buffer_size = 2048});
+
+    auto first = UdpSocket::bind(loop, 0, kagune::PortMode::Shared);
+    uint16_t port = port_of(first.fd());
+    auto second = UdpSocket::bind(loop, port, kagune::PortMode::Shared);
+    int first_count = 0;
+    int second_count = 0;
+
+    auto stop_at_total = [&]
+    {
+        if (first_count + second_count == 200)
+        {
+            first.close();
+            second.close();
+        }
+    };
+
+    first.on_recv([&](kagune::net::udp::RecvResult packet)
+    {
+        KAGUNE_CHECK(packet.has_value());
+        first_count++;
+        stop_at_total();
+    });
+
+    second.on_recv([&](kagune::net::udp::RecvResult packet)
+    {
+        KAGUNE_CHECK(packet.has_value());
+        second_count++;
+        stop_at_total();
+    });
+
+    // Kernel picks the socket with the address of the sender, so every packet comes from a new socket
+    for (int index = 0; index < 200; index++)
+    {
+        kagune::test::send_packet(port, "x");
+    }
+
+    loop.run();
+
+    KAGUNE_CHECK(first_count > 0);
+    KAGUNE_CHECK(second_count > 0);
+}
