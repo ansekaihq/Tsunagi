@@ -3,6 +3,8 @@
 #include "support/test.hpp"
 
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <system_error>
@@ -240,4 +242,82 @@ KAGUNE_TEST(shared_udp_port_gets_packets_on_every_socket)
 
     KAGUNE_CHECK(first_count > 0);
     KAGUNE_CHECK(second_count > 0);
+}
+
+KAGUNE_TEST(listen_on_a_chosen_address)
+{
+    Loop loop(kSmallLoop);
+
+    auto listener = Listener::listen(loop, "127.0.0.2", 0);
+    int port = port_of(listener.fd());
+
+    sockaddr_in addr{};
+    socklen_t size = sizeof(addr);
+
+    KAGUNE_CHECK(::getsockname(listener.fd(), reinterpret_cast<sockaddr *>(&addr), &size) == 0);
+    KAGUNE_CHECK(Address(reinterpret_cast<sockaddr *>(&addr), size).ip() == "127.0.0.2");
+
+    // Only that address listens, another loopback address has nothing on this port
+    int client = ::socket(AF_INET, SOCK_STREAM, 0);
+
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+
+    KAGUNE_CHECK(::connect(client, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0);
+    KAGUNE_CHECK(errno == ECONNREFUSED);
+
+    ::close(client);
+}
+
+KAGUNE_TEST(listen_on_ipv6_loopback_accepts)
+{
+    Loop loop(kSmallLoop);
+
+    auto listener = Listener::listen(loop, "::1", 0);
+    int client = kagune::test::connect_to_v6(port_of(listener.fd()));
+    int accepted = 0;
+
+    listener.on_accept([&](kagune::net::tcp::AcceptResult stream)
+    {
+        KAGUNE_CHECK(stream.has_value());
+        accepted++;
+        listener.close();
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(accepted == 1);
+
+    ::close(client);
+}
+
+KAGUNE_TEST(wrong_addresses_fail)
+{
+    Loop loop(kSmallLoop);
+
+    KAGUNE_CHECK(error_of([&] { Listener::listen(loop, "not an ip", 0); }) == EINVAL);
+    KAGUNE_CHECK(error_of([&] { Listener::listen(loop, "192.0.2.1", 0); }) == EADDRNOTAVAIL);
+    KAGUNE_CHECK(error_of([&] { UdpSocket::bind(loop, "192.0.2.1", 0); }) == EADDRNOTAVAIL);
+}
+
+KAGUNE_TEST(udp_binds_a_chosen_address)
+{
+    Loop loop(kSmallLoop);
+
+    auto socket = UdpSocket::bind(loop, "127.0.0.2", 0);
+    bool received = false;
+
+    socket.on_recv([&](kagune::net::udp::RecvResult packet)
+    {
+        KAGUNE_CHECK(packet.has_value());
+        received = true;
+        socket.close();
+    });
+
+    auto sender = UdpSocket::bind(loop, 0);
+    sender.send_to("x", Address("127.0.0.2", port_of(socket.fd())));
+
+    loop.run();
+
+    KAGUNE_CHECK(received);
 }

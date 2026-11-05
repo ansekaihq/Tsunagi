@@ -1,6 +1,5 @@
 #include "kagune/net/udp/send_operation.hpp"
 
-#include "kagune/core/buffer_ring.hpp"
 #include "kagune/core/loop.hpp"
 
 #include <netinet/in.h>
@@ -33,6 +32,19 @@ void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagu
     }
 }
 
+void SendOperation::send(kagune::WriteBuffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+{
+    std::string_view data = buffer.view();
+
+    sends_.push_back({data, kagune::Buffer(), to, mode, std::move(callback), std::move(buffer)});
+    budget_.add(data.size());
+
+    if (!armed())
+    {
+        arm();
+    }
+}
+
 /**
  * Get the counter of queued bytes
  */
@@ -49,15 +61,15 @@ void SendOperation::prepare(io_uring_sqe *sqe)
     const PendingSend &pending = sends_.front();
     const sockaddr *addr = pending.to.native();
     socklen_t addr_size = pending.to.size();
-    auto &buffers = loop().buffers();
+    int index = loop().fixed_index(pending.data);
 
     switch (pending.mode)
     {
     case kagune::WriteMode::ZctxFixed:
         // Only the registered memory has an index, the rest pins its pages like Zctx
-        if (buffers.registered() && buffers.contains(pending.data))
+        if (index >= 0)
         {
-            io_uring_prep_send_zc_fixed(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0, 0);
+            io_uring_prep_send_zc_fixed(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0, index);
             io_uring_prep_send_set_addr(sqe, addr, addr_size);
             break;
         }
@@ -85,7 +97,19 @@ void SendOperation::finish(int res, uint32_t flags)
         return;
     }
 
-    advance((flags & IORING_CQE_F_NOTIF) ? sent_ : res);
+    res = (flags & IORING_CQE_F_NOTIF) ? sent_ : res;
+
+    // Zero copy needs locked memory and the budget of the user can run out, a normal send doesn't care about it
+    PendingSend &pending = sends_.front();
+    bool zero_copy = pending.mode == kagune::WriteMode::Zctx || pending.mode == kagune::WriteMode::ZctxFixed;
+    if (zero_copy && (res == -ENOMEM || res == -ENOBUFS))
+    {
+        pending.mode = kagune::WriteMode::Normal;
+        arm();
+        return;
+    }
+
+    advance(res);
 }
 
 /**

@@ -83,9 +83,9 @@ void worker(unsigned id)
             while ((end = client.request.find(kHeaderEnd)) != std::string::npos)
             {
                 client.request.erase(0, end + kHeaderEnd.size());
-                client.stream.write(response, {}, kagune::WriteMode::Zctx);
+                client.stream.write(response, {}, kagune::WriteMode::ZctxFixed);
             }
-        }); });
+        }, kagune::RecvMode::Multishot); });
 
     loop.run();
 }

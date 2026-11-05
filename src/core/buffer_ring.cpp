@@ -1,11 +1,6 @@
 #include "kagune/core/buffer_ring.hpp"
 
-#include <linux/mman.h>
-#include <sys/mman.h>
-#include <sys/uio.h>
-
 #include <algorithm>
-#include <cerrno>
 #include <system_error>
 
 /**
@@ -19,69 +14,17 @@ using BufferWaiter = kagune::detail::BufferWaiter;
  * Constants
  */
 constexpr uint16_t kBufferGroup = 0;
-constexpr std::size_t kHugePageSize = 2 * 1024 * 1024;
 
-BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode huge_page_mode, BufferMode buffer_mode, bool registered)
-    : ring_(ring), buf_ring_(nullptr), memory_(nullptr), memory_size_(0), huge_pages_(false), registered_(registered),
-      count_(count), buffer_size_(buffer_size), available_(0), slots_(count)
+BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode huge_page_mode, BufferMode buffer_mode)
+    : ring_(ring), buf_ring_(nullptr), memory_(std::size_t(count) * buffer_size, huge_page_mode), count_(count),
+      buffer_size_(buffer_size), available_(0), slots_(count)
 {
-    std::size_t size = std::size_t(count) * buffer_size;
-    memory_size_ = (size + kHugePageSize - 1) / kHugePageSize * kHugePageSize;
-
-    void *memory = MAP_FAILED;
-
-    if (huge_page_mode != HugePageMode::Off)
-    {
-        memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE,
-                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB, -1, 0);
-    }
-
-    huge_pages_ = memory != MAP_FAILED;
-
-    if (!huge_pages_)
-    {
-        if (huge_page_mode == HugePageMode::Hugetlb)
-        {
-            throw std::system_error(errno, std::system_category(), "mmap hugetlb");
-        }
-
-        memory = ::mmap(nullptr, memory_size_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (memory == MAP_FAILED)
-        {
-            throw std::system_error(errno, std::system_category(), "mmap");
-        }
-
-        // Reserved pool is empty by default, transparent huge pages don't need one
-        ::madvise(memory, memory_size_, huge_page_mode == HugePageMode::Auto ? MADV_HUGEPAGE : MADV_NOHUGEPAGE);
-    }
-
-    memory_ = static_cast<char *>(memory);
-
-    // Destructor does not run if the constructor throws
-    if (registered_)
-    {
-        iovec region{memory_, memory_size_};
-
-        int ret = io_uring_register_buffers(&ring_, &region, 1);
-        if (ret < 0)
-        {
-            ::munmap(memory_, memory_size_);
-            throw std::system_error(-ret, std::system_category(), "io_uring_register_buffers");
-        }
-    }
-
     int ret = 0;
     unsigned flags = buffer_mode == BufferMode::Incremental ? IOU_PBUF_RING_INC : 0;
 
     buf_ring_ = io_uring_setup_buf_ring(&ring_, count_, kBufferGroup, flags, &ret);
     if (buf_ring_ == nullptr)
     {
-        if (registered_)
-        {
-            io_uring_unregister_buffers(&ring_);
-        }
-
-        ::munmap(memory_, memory_size_);
         throw std::system_error(-ret, std::system_category(), "io_uring_setup_buf_ring");
     }
 
@@ -94,13 +37,6 @@ BufferRing::BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, Hug
 BufferRing::~BufferRing()
 {
     io_uring_free_buf_ring(&ring_, buf_ring_, count_, kBufferGroup);
-
-    if (registered_)
-    {
-        io_uring_unregister_buffers(&ring_);
-    }
-
-    ::munmap(memory_, memory_size_);
 }
 
 /**
@@ -108,8 +44,9 @@ BufferRing::~BufferRing()
  */
 uint16_t BufferRing::group() const { return kBufferGroup; }
 unsigned BufferRing::buffer_size() const { return buffer_size_; }
-bool BufferRing::huge_pages() const { return huge_pages_; }
-bool BufferRing::registered() const { return registered_; }
+bool BufferRing::huge_pages() const { return memory_.huge_pages(); }
+char *BufferRing::data() const { return memory_.data(); }
+std::size_t BufferRing::size() const { return memory_.size(); }
 unsigned BufferRing::available() const { return available_; }
 
 /**
@@ -117,7 +54,7 @@ unsigned BufferRing::available() const { return available_; }
  */
 bool BufferRing::contains(std::string_view data) const
 {
-    return data.data() >= memory_ && data.data() + data.size() <= memory_ + memory_size_;
+    return data.data() >= memory_.data() && data.data() + data.size() <= memory_.data() + memory_.size();
 }
 
 /**
@@ -125,7 +62,7 @@ bool BufferRing::contains(std::string_view data) const
  */
 char *BufferRing::address(uint16_t id) const
 {
-    return memory_ + std::size_t(id) * buffer_size_;
+    return memory_.data() + std::size_t(id) * buffer_size_;
 }
 
 /**

@@ -7,6 +7,7 @@
 #include "kagune/core/options.hpp"
 #include "kagune/core/timer.hpp"
 #include "kagune/core/write_budget.hpp"
+#include "kagune/core/write_pool.hpp"
 #include "kagune/net/address.hpp"
 #include "kagune/net/options.hpp"
 #include "kagune/net/socket.hpp"

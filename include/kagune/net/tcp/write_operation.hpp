@@ -3,6 +3,7 @@
 #include "kagune/core/buffer.hpp"
 #include "kagune/core/operation.hpp"
 #include "kagune/core/write_budget.hpp"
+#include "kagune/core/write_pool.hpp"
 #include "kagune/net/socket.hpp"
 
 #include <sys/socket.h>
@@ -39,6 +40,9 @@ namespace kagune::net::tcp
             // Add to the queue, owner keeps data alive when it comes from a received buffer
             void write(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode);
 
+            // Add a buffer of the write pool to the queue
+            void write(kagune::WriteBuffer buffer, WriteCallback callback, kagune::WriteMode mode);
+
             // Add a part of a file to the queue, owned means that the FD is closed at the end
             void send_file(int file_fd, bool owned, std::size_t offset, std::size_t size, WriteCallback callback);
 
@@ -70,6 +74,7 @@ namespace kagune::net::tcp
                 kagune::WriteMode mode;
                 std::size_t offset; // Bytes that are done
                 WriteCallback callback;
+                kagune::WriteBuffer write_owner = {};
                 int file_fd = -1;
                 bool file_owned = false;
                 std::size_t file_start = 0;

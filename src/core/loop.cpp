@@ -3,6 +3,7 @@
 #include "kagune/core/buffer_ring.hpp"
 
 #include <sched.h>
+#include <sys/uio.h>
 
 #include <cerrno>
 #include <system_error>
@@ -19,6 +20,9 @@ using Completion = kagune::detail::Completion;
  */
 constexpr unsigned kCqMultiplier = 4; // Multi shot operations make more CQEs than SQEs
 constexpr unsigned kSqThreadIdle = 1000; // Milliseconds before the SQ thread sleeps
+constexpr unsigned kRegisteredRegions = 2;
+constexpr int kReceiveRegion = 0;
+constexpr int kWriteRegion = 1;
 
 Loop::Loop(const LoopOptions &options) : options_(options), running_(false), stopping_(false), pending_(0)
 {
@@ -85,11 +89,24 @@ Loop::Loop(const LoopOptions &options) : options_(options), running_(false), sto
         }
 
         buffers_ = std::make_unique<detail::BufferRing>(ring_, options_.buffer_count, options_.buffer_size,
-                                                        options_.huge_page_mode, options_.buffer_mode,
-                                                        options_.registered_buffers);
+                                                        options_.huge_page_mode, options_.buffer_mode);
+        write_pool_ = std::make_unique<detail::WritePool>(options_);
+
+        if (options_.registered_buffers)
+        {
+            iovec regions[] = {{buffers_->data(), buffers_->size()}, {write_pool_->data(), write_pool_->size()}};
+
+            ret = io_uring_register_buffers(&ring_, regions, kRegisteredRegions);
+            if (ret < 0)
+            {
+                throw std::system_error(-ret, std::system_category(), "io_uring_register_buffers");
+            }
+        }
     }
     catch (...)
     {
+        write_pool_.reset();
+        buffers_.reset();
         io_uring_queue_exit(&ring_);
         throw;
     }
@@ -99,6 +116,13 @@ Loop::~Loop()
 {
     // Retired operations can hold buffers
     retired_.clear();
+
+    if (options_.registered_buffers)
+    {
+        io_uring_unregister_buffers(&ring_);
+    }
+
+    write_pool_.reset();
     buffers_.reset();
     io_uring_queue_exit(&ring_);
 }
@@ -155,6 +179,40 @@ const kagune::LoopOptions &Loop::options() const
 kagune::detail::BufferRing &Loop::buffers()
 {
     return *buffers_;
+}
+
+/**
+ * Get memory for outgoing data
+ */
+std::optional<kagune::WriteBuffer> Loop::allocate(std::size_t size)
+{
+    return write_pool_->allocate(size);
+}
+
+/**
+ * Get the counters of allocate
+ */
+const kagune::WriteStats &Loop::write_stats() const
+{
+    return write_pool_->stats();
+}
+
+/**
+ * Get the index of the registered region
+ */
+int Loop::fixed_index(std::string_view data) const
+{
+    if (!options_.registered_buffers)
+    {
+        return -1;
+    }
+
+    if (buffers_->contains(data))
+    {
+        return kReceiveRegion;
+    }
+
+    return write_pool_->contains(data) ? kWriteRegion : -1;
 }
 
 /**

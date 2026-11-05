@@ -22,6 +22,9 @@ namespace kagune::net::udp
         // Bind an port, throws std::system_error on failure
         static UdpSocket bind(kagune::Loop &loop, uint16_t port, const kagune::BindOptions &options = {});
 
+        // Bind only an address of this machine like 127.0.0.1 or ::1, throws std::system_error on failure
+        static UdpSocket bind(kagune::Loop &loop, std::string_view ip, uint16_t port, const kagune::BindOptions &options = {});
+
         // Destructor, stops the operations
         ~UdpSocket() override;
 
@@ -42,6 +45,9 @@ namespace kagune::net::udp
         // Send a received buffer, the socket keeps it alive
         void send_to(kagune::Buffer buffer, const kagune::net::Address &to, SendCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
 
+        // Send a buffer from Loop::allocate(), the socket keeps it alive
+        void send_to(kagune::WriteBuffer buffer, const kagune::net::Address &to, SendCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
+
         // Stop the operations and close the FD, unfinished sends fail with ECANCELED
         void close() override;
 
@@ -61,6 +67,9 @@ namespace kagune::net::udp
 
     private:
         UdpSocket() = default;
+
+        // Create the socket
+        static UdpSocket open(kagune::Loop &loop, const kagune::net::Address &address, const kagune::BindOptions &options);
 
         // Get the operation of sends, throws std::system_error if the socket is closed
         detail::SendOperation &send_operation(const char *name);

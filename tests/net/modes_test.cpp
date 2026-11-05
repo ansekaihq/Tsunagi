@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -42,10 +43,28 @@ using kagune::test::write_all;
 
 namespace
 {
+    // Kernel frees the locked memory of old rings a little later, so a new ring can wait for it
+    std::unique_ptr<Loop> open_loop(const LoopOptions &options)
+    {
+        for (int retry = 0;; retry++)
+        {
+            try
+            {
+                return std::make_unique<Loop>(options);
+            }
+            catch (const std::system_error &error)
+            {
+                KAGUNE_CHECK(error.code().value() == ENOMEM && retry < 300);
+                ::usleep(10000);
+            }
+        }
+    }
+
     // Accept a connection and send everything back
     void echo(const LoopOptions &options, WriteMode mode)
     {
-        Loop loop(options);
+        auto owner = open_loop(options);
+        Loop &loop = *owner;
         auto listener = Listener::listen(loop, 0);
         int client = connect_to(port_of(listener.fd()));
         std::string data = random_bytes(2 << 20, 7);
@@ -115,7 +134,8 @@ namespace
     void lifecycle(const LoopOptions &options)
     {
         {
-            Loop loop(options);
+            auto owner = open_loop(options);
+        Loop &loop = *owner;
             auto listener = Listener::listen(loop, 0);
             std::vector<int> clients;
             std::vector<std::unique_ptr<Stream>> streams;
@@ -165,7 +185,8 @@ namespace
         }
 
         {
-            Loop loop(options);
+            auto owner = open_loop(options);
+        Loop &loop = *owner;
             auto listener = Listener::listen(loop, 0, {.accept_mode = kagune::AcceptMode::Single});
             int first = connect_to(port_of(listener.fd()));
             int second = connect_to(port_of(listener.fd()));
@@ -208,7 +229,8 @@ namespace
     // Small pieces with buffers that stay with the user for a while
     void small_pieces(const LoopOptions &options)
     {
-        Loop loop(options);
+        auto owner = open_loop(options);
+        Loop &loop = *owner;
         auto listener = Listener::listen(loop, 0);
         int client = connect_to(port_of(listener.fd()));
         std::string data = random_bytes(1 << 16, 9);
@@ -279,7 +301,8 @@ namespace
     // Multi shot can't run on incremental buffers, so they use single recvs
     void packets(const LoopOptions &options)
     {
-        Loop loop(options);
+        auto owner = open_loop(options);
+        Loop &loop = *owner;
         auto sender = UdpSocket::bind(loop, 0);
         auto receiver = UdpSocket::bind(loop, 0);
         Address to("127.0.0.1", port_of(receiver.fd()));
@@ -333,7 +356,8 @@ namespace
     // Everything goes out in order, with the end of the writes after it
     void file_and_shutdown(const LoopOptions &options)
     {
-        Loop loop(options);
+        auto owner = open_loop(options);
+        Loop &loop = *owner;
         auto listener = Listener::listen(loop, 0);
         int client = connect_to(port_of(listener.fd()));
         kagune::Timer timer(loop);
@@ -413,6 +437,9 @@ KAGUNE_TEST(every_mode_combination_works)
                                  .buffer_count = 64,
                                  .buffer_size = 4096,
                                  .fixed_files = 4096,
+                                 .write_small_count = 16,
+                                 .write_medium_count = 2,
+                                 .write_large_count = 0,
                                  .registered_buffers = registered_buffers,
                                  .buffer_mode = buffer_mode,
                                  .file_mode = file_mode,

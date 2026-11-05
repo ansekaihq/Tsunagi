@@ -2,6 +2,7 @@
 #include "support/net.hpp"
 #include "support/test.hpp"
 
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -820,3 +821,39 @@ KAGUNE_TEST(failed_queue_is_not_counted)
     KAGUNE_CHECK(stream.pending_bytes() == 0);
     KAGUNE_CHECK(stream.writable());
 }
+
+KAGUNE_TEST(zero_copy_falls_back_when_locked_memory_runs_out)
+{
+    Loop loop(kBigLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string data = random_bytes(4 << 20, 13);
+    std::string result;
+    int finished = 0;
+
+    rlimit old_limit;
+    KAGUNE_CHECK(::getrlimit(RLIMIT_MEMLOCK, &old_limit) == 0);
+
+    // The ring is already created, only the pages of the send are over this limit
+    rlimit limit = old_limit;
+    limit.rlim_cur = 1024;
+    KAGUNE_CHECK(::setrlimit(RLIMIT_MEMLOCK, &limit) == 0);
+
+    stream.write(data, [&](WriteResult count)
+    {
+        KAGUNE_CHECK(count.has_value() && *count == data.size());
+        finished++;
+    }, WriteMode::Zctx);
+
+    std::thread reader([&] { result = read_all(pair.client, data.size()); });
+
+    loop.run();
+    reader.join();
+
+    KAGUNE_CHECK(::setrlimit(RLIMIT_MEMLOCK, &old_limit) == 0);
+    KAGUNE_CHECK(finished == 1);
+    KAGUNE_CHECK(result == data);
+
+    ::close(pair.client);
+}
+

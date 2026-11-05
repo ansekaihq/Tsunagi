@@ -39,6 +39,9 @@ namespace kagune::net::tcp
         // Write a received buffer, the stream keeps it alive
         void write(kagune::Buffer buffer, WriteCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
 
+        // Write a buffer from Loop::allocate(), the stream keeps it alive
+        void write(kagune::WriteBuffer buffer, WriteCallback callback = {}, kagune::WriteMode mode = kagune::WriteMode::Normal);
+
         // Send a part of a file without loading it, the file must stay open until the callback
         // It takes its turn in the queue of writes
         void send_file(int file_fd, std::size_t offset, std::size_t size, WriteCallback callback = {});

@@ -1,7 +1,6 @@
 #include "kagune/net/tcp/listener.hpp"
 
 #include "kagune/core/callback_operation.hpp"
-#include "kagune/net/address.hpp"
 
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -27,6 +26,19 @@ using CallbackAccept = kagune::detail::CallbackOperation<AcceptOperation, Accept
  */
 Listener Listener::listen(kagune::Loop &loop, uint16_t port, const kagune::ListenOptions &options)
 {
+    return open(loop, kagune::net::Address::any(options.ip_mode, port), options);
+}
+
+Listener Listener::listen(kagune::Loop &loop, std::string_view ip, uint16_t port, const kagune::ListenOptions &options)
+{
+    return open(loop, kagune::net::Address(ip, port), options);
+}
+
+/**
+ * Create the socket
+ */
+Listener Listener::open(kagune::Loop &loop, const kagune::net::Address &address, const kagune::ListenOptions &options)
+{
     auto set_option = [](int fd, int level, int name, int value)
     {
         if (::setsockopt(fd, level, name, &value, sizeof(value)) < 0)
@@ -34,8 +46,6 @@ Listener Listener::listen(kagune::Loop &loop, uint16_t port, const kagune::Liste
             throw std::system_error(errno, std::system_category(), "setsockopt");
         }
     };
-
-    kagune::net::Address address = kagune::net::Address::any(options.ip_mode, port);
 
     Listener listener;
     listener.loop_ = &loop;
@@ -50,7 +60,7 @@ Listener Listener::listen(kagune::Loop &loop, uint16_t port, const kagune::Liste
 
     if (address.v6())
     {
-        set_option(listener.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode == kagune::IpMode::V6);
+        set_option(listener.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode != kagune::IpMode::Dual);
     }
 
     // Allow restarting on a port that is still in TIME_WAIT

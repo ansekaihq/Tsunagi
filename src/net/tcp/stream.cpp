@@ -65,6 +65,11 @@ void Stream::write(kagune::Buffer buffer, WriteCallback callback, kagune::WriteM
     write_operation("write").write(data, std::move(buffer), std::move(callback), mode);
 }
 
+void Stream::write(kagune::WriteBuffer buffer, WriteCallback callback, kagune::WriteMode mode)
+{
+    write_operation("write").write(std::move(buffer), std::move(callback), mode);
+}
+
 /**
  * Send a part of a file
  */

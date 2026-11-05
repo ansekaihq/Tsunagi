@@ -11,12 +11,15 @@ function(kagune_add_test name source)
     target_compile_options(${name} PRIVATE -Wall -Wextra)
 
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+
+    # Rings and zero copy sends share the ulimit -l of the user, tests that run together take it from each other
+    set_tests_properties(${name} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 endfunction()
 
 kagune_add_test(loop_test core/loop_test.cpp)
 kagune_add_test(buffer_test core/buffer_test.cpp)
 kagune_add_test(timer_test core/timer_test.cpp)
+kagune_add_test(write_pool_test core/write_pool_test.cpp)
 kagune_add_test(socket_test net/socket_test.cpp)
 kagune_add_test(listener_test net/listener_test.cpp)
 kagune_add_test(stream_test net/stream_test.cpp)

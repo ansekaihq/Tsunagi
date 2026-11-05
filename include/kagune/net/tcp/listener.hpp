@@ -1,12 +1,14 @@
 #pragma once
 
 #include "kagune/core/loop.hpp"
+#include "kagune/net/address.hpp"
 #include "kagune/net/options.hpp"
 #include "kagune/net/socket.hpp"
 #include "kagune/net/tcp/accept_operation.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace kagune::net::tcp
 {
@@ -15,6 +17,9 @@ namespace kagune::net::tcp
     public:
         // Listen an port, throws std::system_error on failure
         static Listener listen(kagune::Loop &loop, uint16_t port, const kagune::ListenOptions &options = {});
+
+        // Listen only an address of this machine like 127.0.0.1 or ::1, throws std::system_error on failure
+        static Listener listen(kagune::Loop &loop, std::string_view ip, uint16_t port, const kagune::ListenOptions &options = {});
 
         // Destructor, stops the accept
         ~Listener() override;
@@ -38,6 +43,9 @@ namespace kagune::net::tcp
 
     private:
         Listener() = default;
+
+        // Create the socket
+        static Listener open(kagune::Loop &loop, const kagune::net::Address &address, const kagune::ListenOptions &options);
 
         kagune::Loop *loop_ = nullptr;
         kagune::AcceptMode mode_ = kagune::AcceptMode::Multishot;

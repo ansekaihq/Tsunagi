@@ -3,6 +3,7 @@
 #include "kagune/core/buffer.hpp"
 #include "kagune/core/operation.hpp"
 #include "kagune/core/write_budget.hpp"
+#include "kagune/core/write_pool.hpp"
 #include "kagune/net/address.hpp"
 #include "kagune/net/socket.hpp"
 
@@ -31,6 +32,9 @@ namespace kagune::net::udp
             // Add to the queue, owner keeps data alive when it comes from a received buffer
             void send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode);
 
+            // Add a buffer of the write pool to the queue
+            void send(kagune::WriteBuffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode);
+
             // Get the counter of queued bytes
             kagune::detail::WriteBudget &budget();
 
@@ -47,6 +51,7 @@ namespace kagune::net::udp
                 kagune::net::Address to;
                 kagune::WriteMode mode;
                 SendCallback callback;
+                kagune::WriteBuffer write_owner = {};
             };
 
             // Handle the result of a send

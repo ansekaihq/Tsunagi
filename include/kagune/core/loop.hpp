@@ -2,6 +2,7 @@
 
 #include "kagune/core/completion.hpp"
 #include "kagune/core/options.hpp"
+#include "kagune/core/write_pool.hpp"
 
 #include <liburing.h>
 
@@ -9,6 +10,8 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace kagune
@@ -46,6 +49,16 @@ namespace kagune
 
         // Get the provided buffers of this loop
         detail::BufferRing &buffers();
+
+        // Get memory to build outgoing data in, it comes from the pool or from the heap up to the overflow limit
+        // It is empty when both are full, this usually means that peers are too slow
+        std::optional<WriteBuffer> allocate(std::size_t size);
+
+        // Get the counters of allocate()
+        const WriteStats &write_stats() const;
+
+        // Get the index of the registered region of this data, -1 means that it is not registered
+        int fixed_index(std::string_view data) const;
 
         // Get an SQE that reports to completion, submits the queue when it is full
         io_uring_sqe *get_sqe(detail::Completion *completion);
@@ -88,5 +101,6 @@ namespace kagune
         std::unordered_map<detail::Completion *, std::unique_ptr<detail::Completion>> retired_;
         Ignorer ignorer_;
         std::unique_ptr<detail::BufferRing> buffers_;
+        std::unique_ptr<detail::WritePool> write_pool_;
     };
 } // namespace kagune

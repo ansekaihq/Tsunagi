@@ -2,6 +2,7 @@
 
 #include "kagune/core/buffer.hpp"
 #include "kagune/core/options.hpp"
+#include "kagune/core/page_memory.hpp"
 
 #include <liburing.h>
 
@@ -28,7 +29,7 @@ namespace kagune::detail
     {
     public:
         // Constructor, throws std::system_error on failure
-        BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode huge_page_mode, BufferMode buffer_mode, bool registered);
+        BufferRing(io_uring &ring, unsigned count, unsigned buffer_size, HugePageMode huge_page_mode, BufferMode buffer_mode);
 
         // Destructor
         ~BufferRing();
@@ -49,8 +50,9 @@ namespace kagune::detail
         // Get count of buffers that are not with the user, the kernel may have used some of them already
         unsigned available() const;
 
-        // Is the memory registered for fixed sends
-        bool registered() const;
+        // Get the region for registering
+        char *data() const;
+        std::size_t size() const;
 
         // Is this data in the memory of the ring
         bool contains(std::string_view data) const;
@@ -87,10 +89,7 @@ namespace kagune::detail
 
         io_uring &ring_;
         io_uring_buf_ring *buf_ring_;
-        char *memory_;
-        std::size_t memory_size_;
-        bool huge_pages_;
-        bool registered_;
+        PageMemory memory_;
         unsigned count_;
         unsigned buffer_size_;
         unsigned available_;
