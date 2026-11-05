@@ -1,4 +1,4 @@
-#include "core/buffer_ring.hpp"
+#include "kagune/core/buffer_ring.hpp"
 
 #include <linux/mman.h>
 #include <sys/mman.h>

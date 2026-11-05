@@ -1,9 +1,14 @@
-#include "net/tcp/write_operation.hpp"
+#include "kagune/net/tcp/write_operation.hpp"
 
-#include "core/buffer_ring.hpp"
-#include "core/loop.hpp"
+#include "kagune/core/buffer_ring.hpp"
+#include "kagune/core/loop.hpp"
 
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
 #include <cerrno>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -13,9 +18,28 @@
 using WriteOperation = kagune::net::tcp::detail::WriteOperation;
 using WriteCallback = kagune::net::tcp::WriteCallback;
 
+/**
+ * Constants
+ */
+constexpr std::size_t kPipeSize = 1024 * 1024; // Most that a pipe takes without privileges by default
+
 WriteOperation::WriteOperation(kagune::Loop &loop, int fd, bool fixed)
-    : Operation(loop, fd, fixed), sent_(0), in_flight_(0), msg_{}
+    : Operation(loop, fd, fixed), sent_(0), in_flight_(0), pipe_{-1, -1}, piped_(0), msg_{}
 {
+}
+
+WriteOperation::~WriteOperation()
+{
+    for (PendingWrite &pending : writes_)
+    {
+        close_file(pending);
+    }
+
+    if (pipe_[0] >= 0)
+    {
+        ::close(pipe_[0]);
+        ::close(pipe_[1]);
+    }
 }
 
 /**
@@ -23,7 +47,66 @@ WriteOperation::WriteOperation(kagune::Loop &loop, int fd, bool fixed)
  */
 void WriteOperation::write(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode)
 {
-    writes_.push_back({data, std::move(owner), mode, 0, std::move(callback)});
+    enqueue({Kind::Data, data, std::move(owner), mode, 0, std::move(callback)}, data.size());
+}
+
+/**
+ * Add a part of a file to the queue
+ */
+void WriteOperation::send_file(int file_fd, bool owned, std::size_t offset, std::size_t size, WriteCallback callback)
+{
+    if (pipe_[0] < 0)
+    {
+        if (::pipe2(pipe_, O_CLOEXEC) < 0)
+        {
+            int error = errno;
+
+            pipe_[0] = -1;
+
+            if (owned)
+            {
+                ::close(file_fd);
+            }
+
+            throw std::system_error(error, std::system_category(), "pipe2");
+        }
+
+        // Only a bigger pipe is faster, a small one still works
+        ::fcntl(pipe_[0], F_SETPIPE_SZ, kPipeSize);
+    }
+
+    PendingWrite pending{Kind::File, {}, kagune::Buffer(), kagune::WriteMode::Normal, 0, std::move(callback)};
+    pending.file_fd = file_fd;
+    pending.file_owned = owned;
+    pending.file_start = offset;
+    pending.file_size = size;
+
+    enqueue(std::move(pending), size);
+}
+
+/**
+ * Add the end of the writes to the queue
+ */
+void WriteOperation::shutdown(WriteCallback callback)
+{
+    enqueue({Kind::Shutdown, {}, kagune::Buffer(), kagune::WriteMode::Normal, 0, std::move(callback)}, 0);
+}
+
+/**
+ * Get the counter of queued bytes
+ */
+kagune::detail::WriteBudget &WriteOperation::budget()
+{
+    return budget_;
+}
+
+/**
+ * Add to the queue and start
+ */
+void WriteOperation::enqueue(PendingWrite pending, std::size_t bytes)
+{
+    writes_.push_back(std::move(pending));
+    budget_.add(bytes);
 
     // Only one send at a time, so writes can't pass each other
     if (!armed())
@@ -38,10 +121,23 @@ void WriteOperation::write(std::string_view data, kagune::Buffer owner, WriteCal
 void WriteOperation::prepare(io_uring_sqe *sqe)
 {
     const PendingWrite &pending = writes_.front();
-    std::string_view rest = pending.data.substr(pending.offset);
-    auto &buffers = loop().buffers();
 
     in_flight_ = 1;
+
+    if (pending.kind == Kind::Shutdown)
+    {
+        io_uring_prep_shutdown(sqe, fd(), SHUT_WR);
+        return;
+    }
+
+    if (pending.kind == Kind::File)
+    {
+        prepare_file(sqe, pending);
+        return;
+    }
+
+    std::string_view rest = pending.data.substr(pending.offset);
+    auto &buffers = loop().buffers();
 
     switch (pending.mode)
     {
@@ -66,6 +162,33 @@ void WriteOperation::prepare(io_uring_sqe *sqe)
 }
 
 /**
+ * Fill the SQE with the step of a file
+ */
+void WriteOperation::prepare_file(io_uring_sqe *sqe, const PendingWrite &pending)
+{
+    if (piped_ > 0)
+    {
+        io_uring_prep_splice(sqe, pipe_[0], -1, fd(), -1, piped_, SPLICE_F_MOVE);
+        return;
+    }
+
+    std::size_t left = pending.file_size - pending.offset;
+
+    io_uring_prep_splice(sqe, pending.file_fd, pending.file_start + pending.offset, pipe_[1], -1,
+                         std::min(left, kPipeSize), SPLICE_F_MOVE);
+}
+
+/**
+ * The pipe is a normal FD, only the socket can be a direct descriptor
+ */
+bool WriteOperation::uses_fixed_file() const
+{
+    bool to_pipe = !writes_.empty() && writes_.front().kind == Kind::File && piped_ == 0;
+
+    return !to_pipe && Operation::uses_fixed_file();
+}
+
+/**
  * Fill the SQE with the coalesced writes at the front of the queue
  */
 void WriteOperation::prepare_coalesced(io_uring_sqe *sqe)
@@ -74,7 +197,7 @@ void WriteOperation::prepare_coalesced(io_uring_sqe *sqe)
 
     for (const PendingWrite &pending : writes_)
     {
-        if (pending.mode != kagune::WriteMode::Coalesced || in_flight_ == kMaxCoalesced)
+        if (pending.kind != Kind::Data || pending.mode != kagune::WriteMode::Coalesced || in_flight_ == kMaxCoalesced)
         {
             break;
         }
@@ -101,7 +224,95 @@ void WriteOperation::finish(int res, uint32_t flags)
         return;
     }
 
-    advance((flags & IORING_CQE_F_NOTIF) ? sent_ : res);
+    res = (flags & IORING_CQE_F_NOTIF) ? sent_ : res;
+
+    if (writes_.front().kind == Kind::File)
+    {
+        advance_file(res);
+    }
+    else
+    {
+        advance(res);
+    }
+}
+
+/**
+ * Handle the result of a step of a file
+ */
+void WriteOperation::advance_file(int res)
+{
+    if (res < 0)
+    {
+        fail(-res);
+        return;
+    }
+
+    PendingWrite &pending = writes_.front();
+    kagune::DrainCallback drain;
+
+    if (piped_ == 0 && res > 0)
+    {
+        piped_ = res;
+        arm();
+        return;
+    }
+
+    if (piped_ == 0)
+    {
+        // The file ended before the size
+        drain = budget_.remove(pending.file_size - pending.offset);
+        pending.file_size = pending.offset;
+    }
+    else
+    {
+        piped_ -= res;
+        pending.offset += res;
+        drain = budget_.remove(res);
+    }
+
+    if (piped_ > 0 || pending.offset < pending.file_size)
+    {
+        arm();
+
+        if (drain)
+        {
+            drain();
+        }
+
+        return;
+    }
+
+    auto done = std::move(pending);
+    writes_.pop_front();
+    close_file(done);
+
+    if (!writes_.empty())
+    {
+        arm();
+    }
+
+    // Stream can destroy this object from the callback, nothing can run after it
+    if (done.callback)
+    {
+        done.callback(done.offset);
+    }
+
+    if (drain)
+    {
+        drain();
+    }
+}
+
+/**
+ * Close the file of a finished write
+ */
+void WriteOperation::close_file(PendingWrite &pending)
+{
+    if (pending.file_owned)
+    {
+        ::close(pending.file_fd);
+        pending.file_owned = false;
+    }
 }
 
 /**
@@ -145,6 +356,8 @@ void WriteOperation::advance(int res)
         writes_.pop_front();
     }
 
+    kagune::DrainCallback drain = budget_.remove(res);
+
     if (!writes_.empty())
     {
         arm();
@@ -158,6 +371,11 @@ void WriteOperation::advance(int res)
             pending.callback(pending.offset);
         }
     }
+
+    if (drain)
+    {
+        drain();
+    }
 }
 
 /**
@@ -167,9 +385,13 @@ void WriteOperation::fail(int error)
 {
     auto failed = std::move(writes_);
     writes_.clear();
+    budget_.clear();
+    piped_ = 0;
 
     for (auto &pending : failed)
     {
+        close_file(pending);
+
         if (pending.callback)
         {
             pending.callback(std::unexpected(std::error_code(error, std::system_category())));

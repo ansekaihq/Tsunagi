@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/buffer_ring.hpp"
-#include "core/operation.hpp"
+#include "kagune/core/buffer_ring.hpp"
+#include "kagune/core/operation.hpp"
 
 #include <cstdint>
 
@@ -19,6 +19,7 @@ namespace kagune::detail
         // Is the operation waiting for a free buffer
         bool parked() const;
 
+        bool active() const override;
         void resume() override;
 
     protected:

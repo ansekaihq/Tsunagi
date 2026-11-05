@@ -1,4 +1,4 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -466,4 +466,99 @@ KAGUNE_TEST(incremental_buffers_need_single_recv)
     auto socket = UdpSocket::bind(loop, 0);
 
     KAGUNE_CHECK(error_of([&] { socket.on_recv([](RecvResult) {}); }) == ENOTSUP);
+}
+
+KAGUNE_TEST(ipv6_packets_go_both_ways)
+{
+    for (RecvMode mode : {RecvMode::Multishot, RecvMode::Single})
+    {
+        Loop loop(kSmallLoop);
+        auto server = UdpSocket::bind(loop, 0, {.ip_mode = kagune::IpMode::V6});
+        auto client = UdpSocket::bind(loop, 0, {.ip_mode = kagune::IpMode::V6});
+        std::string ping = "ping";
+        std::string reply;
+
+        server.on_recv([&](RecvResult packet)
+        {
+            KAGUNE_CHECK(packet.has_value());
+            KAGUNE_CHECK(packet->from.v6());
+            KAGUNE_CHECK(packet->from.ip() == "::1");
+
+            server.send_to(std::move(packet->data), packet->from);
+        }, mode);
+
+        client.on_recv([&](RecvResult packet)
+        {
+            KAGUNE_CHECK(packet.has_value());
+
+            reply = packet->data.data();
+
+            client.close();
+            server.close();
+        });
+
+        client.send_to(ping, Address("::1", port_of(server.fd())));
+        loop.run();
+
+        KAGUNE_CHECK(reply == ping);
+    }
+}
+
+KAGUNE_TEST(dual_socket_answers_ipv4)
+{
+    Loop loop(kSmallLoop);
+    auto server = UdpSocket::bind(loop, 0, {.ip_mode = kagune::IpMode::Dual});
+    auto client = UdpSocket::bind(loop, 0);
+    std::string ping = "ping";
+    std::string reply;
+
+    server.on_recv([&](RecvResult packet)
+    {
+        KAGUNE_CHECK(packet.has_value());
+        KAGUNE_CHECK(packet->from.ip() == "::ffff:127.0.0.1");
+
+        server.send_to(std::move(packet->data), packet->from);
+    });
+
+    client.on_recv([&](RecvResult packet)
+    {
+        KAGUNE_CHECK(packet.has_value());
+
+        reply = packet->data.data();
+
+        client.close();
+        server.close();
+    });
+
+    client.send_to(ping, Address("127.0.0.1", port_of(server.fd())));
+    loop.run();
+
+    KAGUNE_CHECK(reply == ping);
+}
+
+KAGUNE_TEST(pending_bytes_follow_the_sends)
+{
+    Loop loop(kSmallLoop);
+    auto socket = UdpSocket::bind(loop, 0);
+    Address to = local(socket.fd());
+    std::string packet(1000, 'x');
+    int drains = 0;
+
+    socket.set_write_limits(2500, 500);
+    socket.on_drain([&] { drains++; });
+
+    socket.send_to(packet, to);
+    socket.send_to(packet, to);
+
+    KAGUNE_CHECK(socket.pending_bytes() == 2000);
+    KAGUNE_CHECK(socket.writable());
+
+    socket.send_to(packet, to);
+
+    KAGUNE_CHECK(!socket.writable());
+
+    loop.run();
+
+    KAGUNE_CHECK(socket.pending_bytes() == 0);
+    KAGUNE_CHECK(drains == 1);
 }

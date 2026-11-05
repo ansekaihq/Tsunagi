@@ -1,9 +1,9 @@
 #pragma once
 
-#include "core/buffer.hpp"
-#include "core/buffer_operation.hpp"
-#include "net/address.hpp"
-#include "net/socket.hpp"
+#include "kagune/core/buffer.hpp"
+#include "kagune/core/buffer_operation.hpp"
+#include "kagune/net/address.hpp"
+#include "kagune/net/socket.hpp"
 
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -49,7 +49,7 @@ namespace kagune::net::udp
 
             kagune::RecvMode mode_;
             msghdr msg_; // Kernel reads it, and fills it on single shot
-            sockaddr_in from_;
+            sockaddr_in6 from_; // Big enough for both families
         };
     } // namespace detail
 } // namespace kagune::net::udp

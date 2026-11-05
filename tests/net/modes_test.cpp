@@ -1,4 +1,4 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -7,6 +7,8 @@
 
 #include <deque>
 #include <functional>
+#include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -164,7 +166,7 @@ namespace
 
         {
             Loop loop(options);
-            auto listener = Listener::listen(loop, 0, AcceptMode::Single);
+            auto listener = Listener::listen(loop, 0, {.accept_mode = kagune::AcceptMode::Single});
             int first = connect_to(port_of(listener.fd()));
             int second = connect_to(port_of(listener.fd()));
             std::vector<Stream> streams;
@@ -328,6 +330,59 @@ namespace
         KAGUNE_CHECK(loop.buffers().available() == options.buffer_count);
     }
 
+    // Everything goes out in order, with the end of the writes after it
+    void file_and_shutdown(const LoopOptions &options)
+    {
+        Loop loop(options);
+        auto listener = Listener::listen(loop, 0);
+        int client = connect_to(port_of(listener.fd()));
+        kagune::Timer timer(loop);
+        std::string data = random_bytes(2 << 20, 12);
+        std::string head = "head";
+        std::string result;
+        std::optional<Stream> stream;
+        char path[32] = "/tmp/kagune_test_XXXXXX";
+        int file = ::mkstemp(path);
+        int ticks = 0;
+
+        KAGUNE_CHECK(file >= 0);
+        write_all(file, data);
+
+        timer.every(std::chrono::milliseconds(1), [&]
+        {
+            ticks++;
+        });
+
+        listener.on_accept([&](AcceptResult accepted)
+        {
+            KAGUNE_CHECK(accepted.has_value());
+
+            stream.emplace(std::move(*accepted));
+            listener.close();
+
+            stream->write(head);
+            stream->send_file(file, 0, data.size());
+            stream->shutdown([&](WriteResult status)
+            {
+                KAGUNE_CHECK(status.has_value());
+
+                stream->close();
+                timer.stop();
+            });
+        });
+
+        std::thread reader([&] { result = read_all(client, data.size() + head.size() + 1); });
+
+        loop.run();
+        reader.join();
+
+        KAGUNE_CHECK(result == head + data);
+
+        ::close(client);
+        ::close(file);
+        ::unlink(path);
+    }
+
     void run_all(LoopOptions options)
     {
         for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx, WriteMode::ZctxFixed, WriteMode::Coalesced})
@@ -338,6 +393,7 @@ namespace
         lifecycle(options);
         small_pieces(options);
         packets(options);
+        file_and_shutdown(options);
     }
 } // namespace
 

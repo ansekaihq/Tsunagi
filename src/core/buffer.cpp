@@ -1,6 +1,6 @@
-#include "core/buffer.hpp"
+#include "kagune/core/buffer.hpp"
 
-#include "core/buffer_ring.hpp"
+#include "kagune/core/buffer_ring.hpp"
 
 #include <utility>
 

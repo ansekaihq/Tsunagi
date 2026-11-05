@@ -1,5 +1,6 @@
-#include "net/udp/recv_operation.hpp"
+#include "kagune/net/udp/recv_operation.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <utility>
@@ -80,11 +81,11 @@ Datagram RecvOperation::decode_multishot(int res, uint16_t id, uint32_t flags)
     io_uring_recvmsg_out *out = io_uring_recvmsg_validate(memory, res, &msg_);
     auto *payload = static_cast<char *>(io_uring_recvmsg_payload(out, &msg_));
 
-    sockaddr_in from{};
-    std::memcpy(&from, io_uring_recvmsg_name(out), sizeof(from));
+    sockaddr_in6 from{};
+    std::memcpy(&from, io_uring_recvmsg_name(out), std::min<std::size_t>(out->namelen, sizeof(from)));
 
     return {buffers.take(id, res, flags, payload - memory, io_uring_recvmsg_payload_length(out, res, &msg_)),
-            kagune::net::Address(from),
+            kagune::net::Address(reinterpret_cast<const sockaddr *>(&from), sizeof(from)),
             (out->flags & MSG_TRUNC) != 0};
 }
 
@@ -93,5 +94,7 @@ Datagram RecvOperation::decode_multishot(int res, uint16_t id, uint32_t flags)
  */
 Datagram RecvOperation::decode_single(int res, uint16_t id, uint32_t flags)
 {
-    return {loop().buffers().take(id, res, flags), kagune::net::Address(from_), (msg_.msg_flags & MSG_TRUNC) != 0};
+    return {loop().buffers().take(id, res, flags),
+            kagune::net::Address(reinterpret_cast<const sockaddr *>(&from_), sizeof(from_)),
+            (msg_.msg_flags & MSG_TRUNC) != 0};
 }

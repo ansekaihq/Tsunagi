@@ -1,8 +1,10 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
+#include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -108,7 +110,7 @@ KAGUNE_TEST(accepted_streams_have_no_delay)
 KAGUNE_TEST(single_fires_once)
 {
     Loop loop(kSmallLoop);
-    auto listener = Listener::listen(loop, 0, AcceptMode::Single);
+    auto listener = Listener::listen(loop, 0, {.accept_mode = kagune::AcceptMode::Single});
     int first = connect_to(port_of(listener.fd()));
     int second = connect_to(port_of(listener.fd()));
     int accepted = 0;
@@ -130,7 +132,7 @@ KAGUNE_TEST(single_fires_once)
 KAGUNE_TEST(single_can_rearm_from_its_callback)
 {
     Loop loop(kSmallLoop);
-    auto listener = Listener::listen(loop, 0, AcceptMode::Single);
+    auto listener = Listener::listen(loop, 0, {.accept_mode = kagune::AcceptMode::Single});
     std::vector<int> clients;
     int accepted = 0;
 
@@ -163,7 +165,7 @@ KAGUNE_TEST(single_can_rearm_from_its_callback)
 KAGUNE_TEST(close_in_single_callback)
 {
     Loop loop(kSmallLoop);
-    auto listener = Listener::listen(loop, 0, AcceptMode::Single);
+    auto listener = Listener::listen(loop, 0, {.accept_mode = kagune::AcceptMode::Single});
     int client = connect_to(port_of(listener.fd()));
 
     listener.on_accept([&](AcceptResult) { listener.close(); });
@@ -261,7 +263,7 @@ KAGUNE_TEST(move_assign_stops_the_old_accept)
     loop.run();
 }
 
-KAGUNE_TEST(accept_error_is_delivered_and_recoverable)
+KAGUNE_TEST(out_of_fds_recovers_by_itself)
 {
     Loop loop(kSmallLoop);
     auto listener = Listener::listen(loop, 0);
@@ -285,9 +287,62 @@ KAGUNE_TEST(accept_error_is_delivered_and_recoverable)
 
     listener.on_accept([&](AcceptResult stream)
     {
-        KAGUNE_CHECK(!stream.has_value());
+        if (stream.has_value())
+        {
+            accepted++;
+            listener.close();
+            return;
+        }
+
         KAGUNE_CHECK(stream.error().value() == EMFILE);
+        KAGUNE_CHECK(error_of([&] { listener.on_accept(kIgnore); }) == EALREADY);
+
+        // Free the FDs after the second try, it has to keep trying
+        if (++errors == 2)
+        {
+            for (int fd : fillers)
+            {
+                ::close(fd);
+            }
+
+            fillers.clear();
+            KAGUNE_CHECK(::setrlimit(RLIMIT_NOFILE, &old_limit) == 0);
+        }
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(errors == 2);
+    KAGUNE_CHECK(accepted == 1);
+
+    ::close(client);
+}
+
+KAGUNE_TEST(closing_in_a_retry_stops_it)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0);
+    int client = connect_to(port_of(listener.fd()));
+    std::vector<int> fillers;
+    int errors = 0;
+
+    rlimit old_limit;
+    KAGUNE_CHECK(::getrlimit(RLIMIT_NOFILE, &old_limit) == 0);
+
+    rlimit limit = old_limit;
+    limit.rlim_cur = 4096;
+    KAGUNE_CHECK(::setrlimit(RLIMIT_NOFILE, &limit) == 0);
+
+    for (int fd = ::dup(0); fd >= 0; fd = ::dup(0))
+    {
+        fillers.push_back(fd);
+    }
+
+    listener.on_accept([&](AcceptResult stream)
+    {
+        KAGUNE_CHECK(!stream.has_value());
         errors++;
+        listener.close();
     });
 
     loop.run();
@@ -299,6 +354,106 @@ KAGUNE_TEST(accept_error_is_delivered_and_recoverable)
 
     KAGUNE_CHECK(::setrlimit(RLIMIT_NOFILE, &old_limit) == 0);
     KAGUNE_CHECK(errors == 1);
+
+    ::close(client);
+}
+
+KAGUNE_TEST(keep_alive_mode_reaches_the_stream)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0, {.keep_alive_mode = kagune::KeepAliveMode::On, .keep_alive_idle = 42, .keep_alive_interval = 7, .keep_alive_count = 3});
+    int client = connect_to(port_of(listener.fd()));
+
+    auto option = [](int fd, int level, int name)
+    {
+        int value = 0;
+        socklen_t size = sizeof(value);
+
+        KAGUNE_CHECK(::getsockopt(fd, level, name, &value, &size) == 0);
+
+        return value;
+    };
+
+    listener.on_accept([&](AcceptResult stream)
+    {
+        KAGUNE_CHECK(stream.has_value());
+        KAGUNE_CHECK(option(stream->fd(), SOL_SOCKET, SO_KEEPALIVE) == 1);
+        KAGUNE_CHECK(option(stream->fd(), IPPROTO_TCP, TCP_KEEPIDLE) == 42);
+        KAGUNE_CHECK(option(stream->fd(), IPPROTO_TCP, TCP_KEEPINTVL) == 7);
+        KAGUNE_CHECK(option(stream->fd(), IPPROTO_TCP, TCP_KEEPCNT) == 3);
+
+        listener.close();
+    });
+
+    loop.run();
+
+    ::close(client);
+}
+
+KAGUNE_TEST(keep_alive_is_off_by_default)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0);
+    int client = connect_to(port_of(listener.fd()));
+
+    listener.on_accept([&](AcceptResult stream)
+    {
+        int value = 1;
+        socklen_t size = sizeof(value);
+
+        KAGUNE_CHECK(stream.has_value());
+        KAGUNE_CHECK(::getsockopt(stream->fd(), SOL_SOCKET, SO_KEEPALIVE, &value, &size) == 0);
+        KAGUNE_CHECK(value == 0);
+
+        listener.close();
+    });
+
+    loop.run();
+
+    ::close(client);
+}
+
+KAGUNE_TEST(backlog_limits_waiting_connections)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0, {.backlog = 1});
+    uint16_t port = port_of(listener.fd());
+    std::vector<int> clients;
+
+    // The kernel takes backlog + 1 connections, the rest stay in SYN_SENT
+    for (int index = 0; index < 2; index++)
+    {
+        clients.push_back(connect_to(port));
+    }
+
+    int late = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+
+    KAGUNE_CHECK(::connect(late, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0);
+    KAGUNE_CHECK(errno == EINPROGRESS);
+
+    pollfd waiting{late, POLLOUT, 0};
+    KAGUNE_CHECK(::poll(&waiting, 1, 100) == 0);
+
+    ::close(late);
+
+    for (int client : clients)
+    {
+        ::close(client);
+    }
+}
+
+KAGUNE_TEST(ipv6_listener_accepts_ipv6)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0, {.ip_mode = kagune::IpMode::V6});
+    int client = kagune::test::connect_to_v6(port_of(listener.fd()));
+    int accepted = 0;
+
+    KAGUNE_CHECK(client >= 0);
 
     listener.on_accept([&](AcceptResult stream)
     {
@@ -312,6 +467,50 @@ KAGUNE_TEST(accept_error_is_delivered_and_recoverable)
     KAGUNE_CHECK(accepted == 1);
 
     ::close(client);
+}
+
+KAGUNE_TEST(ipv6_only_refuses_ipv4)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0, {.ip_mode = kagune::IpMode::V6});
+    int client = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port_of(listener.fd()));
+
+    KAGUNE_CHECK(::connect(client, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0);
+    KAGUNE_CHECK(errno == ECONNREFUSED);
+
+    ::close(client);
+}
+
+KAGUNE_TEST(dual_listener_accepts_both)
+{
+    Loop loop(kSmallLoop);
+    auto listener = Listener::listen(loop, 0, {.ip_mode = kagune::IpMode::Dual});
+    int v4 = connect_to(port_of(listener.fd()));
+    int v6 = kagune::test::connect_to_v6(port_of(listener.fd()));
+    int accepted = 0;
+
+    KAGUNE_CHECK(v6 >= 0);
+
+    listener.on_accept([&](AcceptResult stream)
+    {
+        KAGUNE_CHECK(stream.has_value());
+
+        if (++accepted == 2)
+        {
+            listener.close();
+        }
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(accepted == 2);
+
+    ::close(v4);
+    ::close(v6);
 }
 
 KAGUNE_TEST(many_listeners_work_together)

@@ -1,4 +1,4 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 
 #include <algorithm>
 #include <format>
@@ -50,7 +50,7 @@ void worker(unsigned id)
     kagune::Loop loop({.entries = kEntries, .cpu = static_cast<int>(id), .huge_page_mode = kagune::HugePageMode::Hugetlb});
 
     // Shared port lets the kernel spread connections between the listeners of workers
-    auto listener = Listener::listen(loop, kPort, kagune::AcceptMode::Multishot, kagune::PortMode::Shared);
+    auto listener = Listener::listen(loop, kPort, {.port_mode = kagune::PortMode::Shared});
 
     std::string response = make_response(id);
     std::unordered_map<int, Client> clients;

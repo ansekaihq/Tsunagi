@@ -1,4 +1,4 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 
 #include <iostream>
 

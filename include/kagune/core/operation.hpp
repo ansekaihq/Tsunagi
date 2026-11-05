@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/loop.hpp"
+#include "kagune/core/loop.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -23,6 +23,9 @@ namespace kagune::detail
         // Is the operation in the kernel
         bool armed() const;
 
+        // Will the operation deliver more results, it can be waiting for something outside of the kernel
+        virtual bool active() const;
+
         void complete(int res, uint32_t flags) override;
 
     protected:
@@ -34,6 +37,9 @@ namespace kagune::detail
 
         // Free what a CQE of a stopped operation carries
         virtual void discard(int res, uint32_t flags) = 0;
+
+        // Does the next SQE work on the direct descriptor, it can target something else for a step
+        virtual bool uses_fixed_file() const;
 
         Loop &loop() const;
         int fd() const;

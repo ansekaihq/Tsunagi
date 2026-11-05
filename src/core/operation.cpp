@@ -1,4 +1,4 @@
-#include "core/operation.hpp"
+#include "kagune/core/operation.hpp"
 
 #include <utility>
 
@@ -34,7 +34,7 @@ void Operation::arm()
     io_uring_sqe *sqe = loop_->get_sqe(this);
     prepare(sqe);
 
-    if (fixed_)
+    if (uses_fixed_file())
     {
         sqe->flags |= IOSQE_FIXED_FILE;
     }
@@ -48,6 +48,22 @@ void Operation::arm()
 bool Operation::armed() const
 {
     return armed_;
+}
+
+/**
+ * Will the operation deliver more results
+ */
+bool Operation::active() const
+{
+    return armed_;
+}
+
+/**
+ * Does the next SQE work on the direct descriptor
+ */
+bool Operation::uses_fixed_file() const
+{
+    return fixed_;
 }
 
 /**

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "core/operation.hpp"
-#include "net/socket.hpp"
-#include "net/tcp/stream.hpp"
+#include "kagune/core/operation.hpp"
+#include "kagune/core/timer.hpp"
+#include "kagune/net/socket.hpp"
+#include "kagune/net/tcp/stream.hpp"
 
 #include <cstdint>
 #include <expected>
@@ -23,6 +24,9 @@ namespace kagune::net::tcp
         public:
             AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode);
 
+            // A multi shot accept waits and tries again when the process is out of FDs or memory
+            bool active() const override;
+
         protected:
             // Called for every result, this object can be destroyed during the call if armed() is false
             virtual void deliver(AcceptResult result) = 0;
@@ -34,6 +38,8 @@ namespace kagune::net::tcp
         private:
             kagune::AcceptMode mode_;
             bool direct_; // Accept into the table of the ring
+            bool retrying_;
+            kagune::Timer retry_;
         };
     } // namespace detail
 } // namespace kagune::net::tcp

@@ -26,7 +26,7 @@ namespace kagune::detail
             }
 
             // Owner can destroy this object from the callback, so it can't run from the member
-            auto callback = std::move(callback_);
+            auto callback = this->active() ? callback_ : std::move(callback_);
             callback(std::move(result));
         }
 

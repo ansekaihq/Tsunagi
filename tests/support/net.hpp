@@ -23,6 +23,9 @@ namespace kagune::test
     // Connect to a local TCP port
     int connect_to(uint16_t port);
 
+    // Connect to a local TCP port over IPv6
+    int connect_to_v6(uint16_t port);
+
     // Create a connection without kagune
     SocketPair socket_pair();
 

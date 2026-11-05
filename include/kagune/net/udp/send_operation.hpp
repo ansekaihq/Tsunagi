@@ -1,9 +1,10 @@
 #pragma once
 
-#include "core/buffer.hpp"
-#include "core/operation.hpp"
-#include "net/address.hpp"
-#include "net/socket.hpp"
+#include "kagune/core/buffer.hpp"
+#include "kagune/core/operation.hpp"
+#include "kagune/core/write_budget.hpp"
+#include "kagune/net/address.hpp"
+#include "kagune/net/socket.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,9 @@ namespace kagune::net::udp
             // Add to the queue, owner keeps data alive when it comes from a received buffer
             void send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode);
 
+            // Get the counter of queued bytes
+            kagune::detail::WriteBudget &budget();
+
         protected:
             void prepare(io_uring_sqe *sqe) override;
             void finish(int res, uint32_t flags) override;
@@ -50,6 +54,7 @@ namespace kagune::net::udp
 
             std::deque<PendingSend> sends_;
             int sent_; // Result of a zero copy send, it waits for the notification
+            kagune::detail::WriteBudget budget_;
         };
     } // namespace detail
 } // namespace kagune::net::udp

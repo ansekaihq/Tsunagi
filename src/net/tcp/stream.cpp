@@ -1,8 +1,13 @@
-#include "net/tcp/stream.hpp"
+#include "kagune/net/tcp/stream.hpp"
 
-#include "core/callback_operation.hpp"
+#include "kagune/core/callback_operation.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <cerrno>
+#include <system_error>
 #include <utility>
 
 /**
@@ -37,7 +42,7 @@ void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
         throw std::system_error(EBADF, std::system_category(), "on_recv");
     }
 
-    if (recv_ && (recv_->armed() || recv_->parked()))
+    if (recv_ && recv_->active())
     {
         throw std::system_error(EALREADY, std::system_category(), "on_recv");
     }
@@ -51,23 +56,60 @@ void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
  */
 void Stream::write(std::string_view data, WriteCallback callback, kagune::WriteMode mode)
 {
-    enqueue(data, kagune::Buffer(), std::move(callback), mode);
+    write_operation("write").write(data, kagune::Buffer(), std::move(callback), mode);
 }
 
 void Stream::write(kagune::Buffer buffer, WriteCallback callback, kagune::WriteMode mode)
 {
     std::string_view data = buffer.data();
-    enqueue(data, std::move(buffer), std::move(callback), mode);
+    write_operation("write").write(data, std::move(buffer), std::move(callback), mode);
 }
 
 /**
- * Add to the write queue
+ * Send a part of a file
  */
-void Stream::enqueue(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode)
+void Stream::send_file(int file_fd, std::size_t offset, std::size_t size, WriteCallback callback)
+{
+    write_operation("send_file").send_file(file_fd, false, offset, size, std::move(callback));
+}
+
+void Stream::send_file(const std::string &path, WriteCallback callback)
+{
+    auto &operation = write_operation("send_file");
+
+    int file_fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (file_fd < 0)
+    {
+        throw std::system_error(errno, std::system_category(), "open");
+    }
+
+    struct stat status;
+    if (::fstat(file_fd, &status) < 0)
+    {
+        int error = errno;
+        ::close(file_fd);
+        throw std::system_error(error, std::system_category(), "fstat");
+    }
+
+    operation.send_file(file_fd, true, 0, status.st_size, std::move(callback));
+}
+
+/**
+ * Finish the queue and end the writes
+ */
+void Stream::shutdown(WriteCallback callback)
+{
+    write_operation("shutdown").shutdown(std::move(callback));
+}
+
+/**
+ * Get the operation of writes
+ */
+kagune::net::tcp::detail::WriteOperation &Stream::write_operation(const char *name)
 {
     if (fd() == kInvalidFd)
     {
-        throw std::system_error(EBADF, std::system_category(), "write");
+        throw std::system_error(EBADF, std::system_category(), name);
     }
 
     if (!write_)
@@ -75,7 +117,30 @@ void Stream::enqueue(std::string_view data, kagune::Buffer owner, WriteCallback 
         write_ = std::make_unique<detail::WriteOperation>(*loop_, fd(), fixed_);
     }
 
-    write_->write(data, std::move(owner), std::move(callback), mode);
+    return *write_;
+}
+
+/**
+ * Queue of writes
+ */
+std::size_t Stream::pending_bytes() const
+{
+    return write_ ? write_->budget().pending() : 0;
+}
+
+bool Stream::writable() const
+{
+    return !write_ || write_->budget().writable();
+}
+
+void Stream::set_write_limits(std::size_t high, std::size_t low)
+{
+    write_operation("set_write_limits").budget().set_limits(high, low);
+}
+
+void Stream::on_drain(kagune::DrainCallback callback)
+{
+    write_operation("on_drain").budget().on_drain(std::move(callback));
 }
 
 /**

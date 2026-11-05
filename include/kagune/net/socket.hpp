@@ -28,6 +28,19 @@ namespace kagune
         Shared     // Sockets of this user share the port, kernel spreads connections between them
     };
 
+    enum class IpMode
+    {
+        V4,   // Only IPv4
+        V6,   // Only IPv6
+        Dual  // IPv6 socket that also takes IPv4, addresses of IPv4 peers look like ::ffff:1.2.3.4
+    };
+
+    enum class KeepAliveMode
+    {
+        Off,
+        On // Kernel checks idle connections and ends the dead ones
+    };
+
     enum class WriteMode
     {
         Normal,    // Kernel copies the data to the socket

@@ -60,6 +60,20 @@ int kagune::test::connect_to(uint16_t port)
     return fd;
 }
 
+int kagune::test::connect_to_v6(uint16_t port)
+{
+    int fd = ::socket(AF_INET6, SOCK_STREAM, 0);
+
+    sockaddr_in6 addr{};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_addr = in6addr_loopback;
+    addr.sin6_port = htons(port);
+
+    KAGUNE_CHECK(::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0);
+
+    return fd;
+}
+
 kagune::test::SocketPair kagune::test::socket_pair()
 {
     int listener = ::socket(AF_INET, SOCK_STREAM, 0);

@@ -1,6 +1,6 @@
-#include "net/udp/udp_socket.hpp"
+#include "kagune/net/udp/udp_socket.hpp"
 
-#include "core/callback_operation.hpp"
+#include "kagune/core/callback_operation.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -24,31 +24,39 @@ using CallbackRecv = kagune::detail::CallbackOperation<RecvOperation, RecvResult
 /**
  * Bind an port
  */
-UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port, kagune::PortMode port_mode)
+UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port, const kagune::BindOptions &options)
 {
+    auto set_option = [](int fd, int level, int name, int value)
+    {
+        if (::setsockopt(fd, level, name, &value, sizeof(value)) < 0)
+        {
+            throw std::system_error(errno, std::system_category(), "setsockopt");
+        }
+    };
+
+    kagune::net::Address address = kagune::net::Address::any(options.ip_mode, port);
+
     UdpSocket socket;
     socket.loop_ = &loop;
 
     // Socket owns the FD from here, so failures below close it
-    socket.set_fd(::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+    socket.set_fd(::socket(address.native()->sa_family, SOCK_DGRAM | SOCK_CLOEXEC, 0));
     if (socket.fd() == kInvalidFd)
     {
         throw std::system_error(errno, std::system_category(), "socket");
     }
 
-    int reuse = 1;
-    if (port_mode == kagune::PortMode::Shared &&
-        ::setsockopt(socket.fd(), SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse)) < 0)
+    if (address.v6())
     {
-        throw std::system_error(errno, std::system_category(), "setsockopt");
+        set_option(socket.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode == kagune::IpMode::V6);
     }
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons(port);
+    if (options.port_mode == kagune::PortMode::Shared)
+    {
+        set_option(socket.fd(), SOL_SOCKET, SO_REUSEPORT, 1);
+    }
 
-    if (::bind(socket.fd(), reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
+    if (::bind(socket.fd(), address.native(), address.size()) < 0)
     {
         throw std::system_error(errno, std::system_category(), "bind");
     }
@@ -71,7 +79,7 @@ void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
         throw std::system_error(EBADF, std::system_category(), "on_recv");
     }
 
-    if (recv_ && (recv_->armed() || recv_->parked()))
+    if (recv_ && recv_->active())
     {
         throw std::system_error(EALREADY, std::system_category(), "on_recv");
     }
@@ -91,23 +99,23 @@ void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
  */
 void UdpSocket::send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
 {
-    enqueue(data, kagune::Buffer(), to, std::move(callback), mode);
+    send_operation("send_to").send(data, kagune::Buffer(), to, std::move(callback), mode);
 }
 
 void UdpSocket::send_to(kagune::Buffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
 {
     std::string_view data = buffer.data();
-    enqueue(data, std::move(buffer), to, std::move(callback), mode);
+    send_operation("send_to").send(data, std::move(buffer), to, std::move(callback), mode);
 }
 
 /**
- * Add to the send queue
+ * Get the operation of sends
  */
-void UdpSocket::enqueue(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+kagune::net::udp::detail::SendOperation &UdpSocket::send_operation(const char *name)
 {
     if (fd() == kInvalidFd)
     {
-        throw std::system_error(EBADF, std::system_category(), "send_to");
+        throw std::system_error(EBADF, std::system_category(), name);
     }
 
     if (!send_)
@@ -115,7 +123,30 @@ void UdpSocket::enqueue(std::string_view data, kagune::Buffer owner, const kagun
         send_ = std::make_unique<detail::SendOperation>(*loop_, fd());
     }
 
-    send_->send(data, std::move(owner), to, std::move(callback), mode);
+    return *send_;
+}
+
+/**
+ * Queue of sends
+ */
+std::size_t UdpSocket::pending_bytes() const
+{
+    return send_ ? send_->budget().pending() : 0;
+}
+
+bool UdpSocket::writable() const
+{
+    return !send_ || send_->budget().writable();
+}
+
+void UdpSocket::set_write_limits(std::size_t high, std::size_t low)
+{
+    send_operation("set_write_limits").budget().set_limits(high, low);
+}
+
+void UdpSocket::on_drain(kagune::DrainCallback callback)
+{
+    send_operation("on_drain").budget().on_drain(std::move(callback));
 }
 
 /**

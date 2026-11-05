@@ -1,12 +1,15 @@
 #pragma once
 
-#include "core/buffer.hpp"
-#include "core/loop.hpp"
-#include "net/address.hpp"
-#include "net/socket.hpp"
-#include "net/udp/recv_operation.hpp"
-#include "net/udp/send_operation.hpp"
+#include "kagune/core/buffer.hpp"
+#include "kagune/core/loop.hpp"
+#include "kagune/core/write_budget.hpp"
+#include "kagune/net/address.hpp"
+#include "kagune/net/options.hpp"
+#include "kagune/net/socket.hpp"
+#include "kagune/net/udp/recv_operation.hpp"
+#include "kagune/net/udp/send_operation.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string_view>
@@ -17,7 +20,7 @@ namespace kagune::net::udp
     {
     public:
         // Bind an port, throws std::system_error on failure
-        static UdpSocket bind(kagune::Loop &loop, uint16_t port, kagune::PortMode port_mode = kagune::PortMode::Exclusive); // Exclusive as default
+        static UdpSocket bind(kagune::Loop &loop, uint16_t port, const kagune::BindOptions &options = {});
 
         // Destructor, stops the operations
         ~UdpSocket() override;
@@ -42,13 +45,25 @@ namespace kagune::net::udp
         // Stop the operations and close the FD, unfinished sends fail with ECANCELED
         void close() override;
 
+        // Get count of bytes that wait in the queue of sends
+        std::size_t pending_bytes() const;
+
+        // Is the queue below the limits, sending more is possible but the user should wait for on_drain
+        bool writable() const;
+
+        // Set the limits of the queue for writable() and on_drain()
+        void set_write_limits(std::size_t high, std::size_t low);
+
+        // Call the function when a full queue drops to the low limit
+        void on_drain(kagune::DrainCallback callback);
+
         kagune::Protocol proto() override;
 
     private:
         UdpSocket() = default;
 
-        // Add to the send queue
-        void enqueue(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode);
+        // Get the operation of sends, throws std::system_error if the socket is closed
+        detail::SendOperation &send_operation(const char *name);
 
         kagune::Loop *loop_ = nullptr;
         std::unique_ptr<detail::RecvOperation> recv_;

@@ -1,4 +1,4 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -56,6 +56,18 @@ KAGUNE_TEST(address_parses_and_prints)
     KAGUNE_CHECK(address.ip() == "192.168.1.7");
     KAGUNE_CHECK(address.port() == 9000);
     KAGUNE_CHECK(error_of([] { Address("not an ip", 1); }) == EINVAL);
+}
+
+KAGUNE_TEST(address_works_with_ipv6)
+{
+    Address address("2001:db8::1", 9000);
+
+    KAGUNE_CHECK(address.v6());
+    KAGUNE_CHECK(address.ip() == "2001:db8::1");
+    KAGUNE_CHECK(address.port() == 9000);
+    KAGUNE_CHECK(address.size() == sizeof(sockaddr_in6));
+    KAGUNE_CHECK(!Address("127.0.0.1", 1).v6());
+    KAGUNE_CHECK(Address("127.0.0.1", 1).size() == sizeof(sockaddr_in));
 }
 
 KAGUNE_TEST(move_gives_the_fd)
@@ -165,9 +177,9 @@ KAGUNE_TEST(shared_port_can_be_used_twice)
 {
     Loop loop(kSmallLoop);
 
-    auto first = Listener::listen(loop, 0, kagune::AcceptMode::Multishot, kagune::PortMode::Shared);
+    auto first = Listener::listen(loop, 0, {.port_mode = kagune::PortMode::Shared});
     uint16_t port = port_of(first.fd());
-    auto second = Listener::listen(loop, port, kagune::AcceptMode::Multishot, kagune::PortMode::Shared);
+    auto second = Listener::listen(loop, port, {.port_mode = kagune::PortMode::Shared});
 
     KAGUNE_CHECK(second.fd() >= 0);
     KAGUNE_CHECK(error_of([&] { Listener::listen(loop, port); }) == EADDRINUSE);
@@ -177,9 +189,9 @@ KAGUNE_TEST(shared_udp_port_can_be_used_twice)
 {
     Loop loop(kSmallLoop);
 
-    auto first = UdpSocket::bind(loop, 0, kagune::PortMode::Shared);
+    auto first = UdpSocket::bind(loop, 0, {.port_mode = kagune::PortMode::Shared});
     uint16_t port = port_of(first.fd());
-    auto second = UdpSocket::bind(loop, port, kagune::PortMode::Shared);
+    auto second = UdpSocket::bind(loop, port, {.port_mode = kagune::PortMode::Shared});
 
     KAGUNE_CHECK(second.fd() >= 0);
     KAGUNE_CHECK(error_of([&] { UdpSocket::bind(loop, port); }) == EADDRINUSE);
@@ -189,9 +201,9 @@ KAGUNE_TEST(shared_udp_port_gets_packets_on_every_socket)
 {
     Loop loop({.entries = 64, .buffer_count = 64, .buffer_size = 2048});
 
-    auto first = UdpSocket::bind(loop, 0, kagune::PortMode::Shared);
+    auto first = UdpSocket::bind(loop, 0, {.port_mode = kagune::PortMode::Shared});
     uint16_t port = port_of(first.fd());
-    auto second = UdpSocket::bind(loop, port, kagune::PortMode::Shared);
+    auto second = UdpSocket::bind(loop, port, {.port_mode = kagune::PortMode::Shared});
     int first_count = 0;
     int second_count = 0;
 

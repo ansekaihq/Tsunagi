@@ -1,7 +1,7 @@
-#include "net/udp/send_operation.hpp"
+#include "kagune/net/udp/send_operation.hpp"
 
-#include "core/buffer_ring.hpp"
-#include "core/loop.hpp"
+#include "kagune/core/buffer_ring.hpp"
+#include "kagune/core/loop.hpp"
 
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -25,6 +25,7 @@ SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), 
 void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
 {
     sends_.push_back({data, std::move(owner), to, mode, std::move(callback)});
+    budget_.add(data.size());
 
     if (!armed())
     {
@@ -33,12 +34,21 @@ void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagu
 }
 
 /**
+ * Get the counter of queued bytes
+ */
+kagune::detail::WriteBudget &SendOperation::budget()
+{
+    return budget_;
+}
+
+/**
  * Fill the SQE
  */
 void SendOperation::prepare(io_uring_sqe *sqe)
 {
     const PendingSend &pending = sends_.front();
-    auto *addr = reinterpret_cast<const sockaddr *>(&pending.to.native());
+    const sockaddr *addr = pending.to.native();
+    socklen_t addr_size = pending.to.size();
     auto &buffers = loop().buffers();
 
     switch (pending.mode)
@@ -48,17 +58,17 @@ void SendOperation::prepare(io_uring_sqe *sqe)
         if (buffers.registered() && buffers.contains(pending.data))
         {
             io_uring_prep_send_zc_fixed(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0, 0);
-            io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
+            io_uring_prep_send_set_addr(sqe, addr, addr_size);
             break;
         }
         [[fallthrough]];
     case kagune::WriteMode::Zctx:
         io_uring_prep_send_zc(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0);
-        io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
+        io_uring_prep_send_set_addr(sqe, addr, addr_size);
         break;
     case kagune::WriteMode::Normal:
     case kagune::WriteMode::Coalesced:
-        io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, addr, sizeof(sockaddr_in));
+        io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, addr, addr_size);
         break;
     }
 }
@@ -86,24 +96,26 @@ void SendOperation::advance(int res)
     auto done = std::move(sends_.front());
     sends_.pop_front();
 
+    kagune::DrainCallback drain = budget_.remove(done.data.size());
+
     if (!sends_.empty())
     {
         arm();
     }
 
-    if (!done.callback)
-    {
-        return;
-    }
-
     // Socket can destroy this object from the callback, nothing can run after it
-    if (res < 0)
+    if (done.callback && res < 0)
     {
         done.callback(std::unexpected(std::error_code(-res, std::system_category())));
     }
-    else
+    else if (done.callback)
     {
         done.callback(static_cast<std::size_t>(res));
+    }
+
+    if (drain)
+    {
+        drain();
     }
 }
 
@@ -119,6 +131,7 @@ void SendOperation::discard(int, uint32_t)
 
     auto failed = std::move(sends_);
     sends_.clear();
+    budget_.clear();
 
     for (auto &pending : failed)
     {

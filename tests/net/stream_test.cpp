@@ -1,4 +1,4 @@
-#include "kagune.hpp"
+#include "kagune/kagune.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -635,4 +635,188 @@ KAGUNE_TEST(stream_can_move_while_working)
     loop.run();
 
     KAGUNE_CHECK(count == 1);
+}
+
+KAGUNE_TEST(shutdown_comes_after_all_writes)
+{
+    for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx})
+    {
+        Loop loop(kSmallLoop);
+        auto pair = socket_pair();
+        Stream stream(loop, pair.server);
+        std::string data = random_bytes(4 << 20, 11);
+        std::string result;
+        int finished = 0;
+
+        stream.write(data, {}, mode);
+        stream.shutdown([&](WriteResult status)
+        {
+            KAGUNE_CHECK(status.has_value());
+            finished++;
+        });
+
+        // The peer reads until the end of the connection, a lost byte or a late end would show here
+        std::thread reader([&] { result = read_all(pair.client, data.size() + 1); });
+
+        loop.run();
+        reader.join();
+
+        KAGUNE_CHECK(finished == 1);
+        KAGUNE_CHECK(result == data);
+
+        ::close(pair.client);
+    }
+}
+
+KAGUNE_TEST(shutdown_keeps_receiving)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string received;
+
+    stream.on_recv([&](RecvResult chunk)
+    {
+        KAGUNE_CHECK(chunk.has_value());
+        received += chunk->data();
+    });
+
+    stream.shutdown([&](WriteResult status)
+    {
+        KAGUNE_CHECK(status.has_value());
+
+        char byte;
+        KAGUNE_CHECK(::read(pair.client, &byte, 1) == 0);
+
+        write_all(pair.client, "still open");
+        ::close(pair.client);
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(received == "still open");
+}
+
+KAGUNE_TEST(write_after_shutdown_fails)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    int errors = 0;
+
+    stream.shutdown();
+    stream.write("late", [&](WriteResult count)
+    {
+        KAGUNE_CHECK(!count.has_value());
+        KAGUNE_CHECK(count.error().value() == EPIPE);
+        errors++;
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(errors == 1);
+
+    ::close(pair.client);
+}
+
+KAGUNE_TEST(stream_can_close_in_shutdown_callback)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    auto stream = std::make_unique<Stream>(loop, pair.server);
+
+    stream->on_recv([](RecvResult) { KAGUNE_CHECK(false); });
+    stream->shutdown([&](WriteResult) { stream.reset(); });
+
+    loop.run();
+
+    KAGUNE_CHECK(stream == nullptr);
+
+    ::close(pair.client);
+}
+
+KAGUNE_TEST(pending_bytes_follow_the_queue)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string blob = random_bytes(1 << 20);
+    std::string result;
+
+    KAGUNE_CHECK(stream.pending_bytes() == 0);
+
+    stream.write(blob);
+    stream.write(blob);
+
+    KAGUNE_CHECK(stream.pending_bytes() == blob.size() * 2);
+
+    std::thread reader([&] { result = read_all(pair.client, blob.size() * 2); });
+
+    loop.run();
+    reader.join();
+
+    KAGUNE_CHECK(stream.pending_bytes() == 0);
+
+    ::close(pair.client);
+}
+
+KAGUNE_TEST(full_queue_drains_once_at_low_limit)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string blob = random_bytes(1 << 20);
+    int drains = 0;
+
+    stream.set_write_limits(3 << 20, 1 << 20);
+
+    stream.on_drain([&]
+    {
+        drains++;
+
+        KAGUNE_CHECK(stream.writable());
+        KAGUNE_CHECK(stream.pending_bytes() <= (1 << 20));
+    });
+
+    for (int index = 0; index < 3; index++)
+    {
+        stream.write(blob);
+        KAGUNE_CHECK(stream.writable());
+    }
+
+    stream.write(blob);
+    KAGUNE_CHECK(!stream.writable());
+
+    stream.write(blob);
+
+    std::thread reader([&] { read_all(pair.client, blob.size() * 5); });
+
+    loop.run();
+    reader.join();
+
+    KAGUNE_CHECK(drains == 1);
+
+    ::close(pair.client);
+}
+
+KAGUNE_TEST(failed_queue_is_not_counted)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string blob = random_bytes(1 << 20);
+
+    ::close(pair.client);
+    ::usleep(10000);
+
+    stream.set_write_limits(1 << 20, 1 << 19);
+    stream.write(blob);
+    stream.write(blob);
+
+    KAGUNE_CHECK(!stream.writable());
+
+    loop.run();
+
+    KAGUNE_CHECK(stream.pending_bytes() == 0);
+    KAGUNE_CHECK(stream.writable());
 }

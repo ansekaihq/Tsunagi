@@ -1,4 +1,4 @@
-#include "net/tcp/accept_operation.hpp"
+#include "kagune/net/tcp/accept_operation.hpp"
 
 #include <sys/socket.h>
 #include <unistd.h>
@@ -11,9 +11,22 @@
 using AcceptOperation = kagune::net::tcp::detail::AcceptOperation;
 using Stream = kagune::net::tcp::Stream;
 
+/**
+ * Constants
+ */
+constexpr auto kRetryDelay = std::chrono::milliseconds(100);
+
 AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode)
-    : Operation(loop, fd), mode_(mode), direct_(loop.options().file_mode == kagune::FileMode::Fixed)
+    : Operation(loop, fd), mode_(mode), direct_(loop.options().file_mode == kagune::FileMode::Fixed), retrying_(false), retry_(loop)
 {
+}
+
+/**
+ * Will the operation deliver more results
+ */
+bool AcceptOperation::active() const
+{
+    return armed() || retrying_;
 }
 
 /**
@@ -45,10 +58,24 @@ void AcceptOperation::prepare(io_uring_sqe *sqe)
  */
 void AcceptOperation::finish(int res, uint32_t)
 {
+    bool multishot_ended = !armed() && mode_ == kagune::AcceptMode::Multishot;
+
     // Kernel can end a multi shot accept at any time, keep accepting if the listener is still fine
-    if (!armed() && mode_ == kagune::AcceptMode::Multishot && (res >= 0 || res == -ECONNABORTED))
+    if (multishot_ended && (res >= 0 || res == -ECONNABORTED))
     {
         arm();
+    }
+
+    // Connections wait in the backlog, trying at once would only burn the CPU until something is free
+    if (multishot_ended && (res == -EMFILE || res == -ENFILE || res == -ENOBUFS || res == -ENOMEM))
+    {
+        retrying_ = true;
+
+        retry_.after(kRetryDelay, [this]
+        {
+            retrying_ = false;
+            arm();
+        });
     }
 
     if (res < 0)

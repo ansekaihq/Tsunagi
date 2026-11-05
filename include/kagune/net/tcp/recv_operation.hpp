@@ -1,8 +1,8 @@
 #pragma once
 
-#include "core/buffer.hpp"
-#include "core/buffer_operation.hpp"
-#include "net/socket.hpp"
+#include "kagune/core/buffer.hpp"
+#include "kagune/core/buffer_operation.hpp"
+#include "kagune/net/socket.hpp"
 
 #include <cstdint>
 #include <expected>

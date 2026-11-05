@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/completion.hpp"
-#include "core/options.hpp"
+#include "kagune/core/completion.hpp"
+#include "kagune/core/options.hpp"
 
 #include <liburing.h>
 

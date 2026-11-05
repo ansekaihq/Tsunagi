@@ -1,8 +1,9 @@
 #pragma once
 
-#include "core/loop.hpp"
-#include "net/socket.hpp"
-#include "net/tcp/accept_operation.hpp"
+#include "kagune/core/loop.hpp"
+#include "kagune/net/options.hpp"
+#include "kagune/net/socket.hpp"
+#include "kagune/net/tcp/accept_operation.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -13,7 +14,7 @@ namespace kagune::net::tcp
     {
     public:
         // Listen an port, throws std::system_error on failure
-        static Listener listen(kagune::Loop &loop, uint16_t port, kagune::AcceptMode mode = kagune::AcceptMode::Multishot, kagune::PortMode port_mode = kagune::PortMode::Exclusive); // Multi shot and exclusive as default
+        static Listener listen(kagune::Loop &loop, uint16_t port, const kagune::ListenOptions &options = {});
 
         // Destructor, stops the accept
         ~Listener() override;
@@ -23,7 +24,8 @@ namespace kagune::net::tcp
         Listener &operator=(Listener &&other) noexcept = default;
 
         // Call the callback for accepted connections, throws std::system_error if the listener is closed or already accepting
-        // Multishot keeps calling it until an error, Single calls it once
+        // Multishot keeps calling it and tries again when the process is out of FDs or memory, the callback sees these errors
+        // Other errors end it, Single calls it once
         void on_accept(AcceptCallback callback);
 
         // Stop the accept and close the FD

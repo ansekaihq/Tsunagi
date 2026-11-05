@@ -1,4 +1,4 @@
-#include "core/buffer_operation.hpp"
+#include "kagune/core/buffer_operation.hpp"
 
 /**
  * Usings
@@ -23,6 +23,14 @@ BufferOperation::~BufferOperation()
 bool BufferOperation::parked() const
 {
     return parked_;
+}
+
+/**
+ * A parked operation continues when a buffer is free
+ */
+bool BufferOperation::active() const
+{
+    return armed() || parked_;
 }
 
 /**
