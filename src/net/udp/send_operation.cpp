@@ -1,0 +1,130 @@
+#include "net/udp/send_operation.hpp"
+
+#include "core/buffer_ring.hpp"
+#include "core/loop.hpp"
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+
+#include <cerrno>
+#include <utility>
+
+/**
+ * Usings
+ */
+using SendOperation = kagune::net::udp::detail::SendOperation;
+using SendCallback = kagune::net::udp::SendCallback;
+
+SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
+{
+}
+
+/**
+ * Add to the queue
+ */
+void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+{
+    sends_.push_back({data, std::move(owner), to, mode, std::move(callback)});
+
+    if (!armed())
+    {
+        arm();
+    }
+}
+
+/**
+ * Fill the SQE
+ */
+void SendOperation::prepare(io_uring_sqe *sqe)
+{
+    const PendingSend &pending = sends_.front();
+    auto *addr = reinterpret_cast<const sockaddr *>(&pending.to.native());
+    auto &buffers = loop().buffers();
+
+    switch (pending.mode)
+    {
+    case kagune::WriteMode::ZctxFixed:
+        // Only the registered memory has an index, the rest pins its pages like Zctx
+        if (buffers.registered() && buffers.contains(pending.data))
+        {
+            io_uring_prep_send_zc_fixed(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0, 0);
+            io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
+            break;
+        }
+        [[fallthrough]];
+    case kagune::WriteMode::Zctx:
+        io_uring_prep_send_zc(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0);
+        io_uring_prep_send_set_addr(sqe, addr, sizeof(sockaddr_in));
+        break;
+    case kagune::WriteMode::Normal:
+    case kagune::WriteMode::Coalesced:
+        io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, addr, sizeof(sockaddr_in));
+        break;
+    }
+}
+
+/**
+ * Decode the CQE
+ */
+void SendOperation::finish(int res, uint32_t flags)
+{
+    // Kernel still uses the memory of a zero copy send, a notification will follow
+    if (flags & IORING_CQE_F_MORE)
+    {
+        sent_ = res;
+        return;
+    }
+
+    advance((flags & IORING_CQE_F_NOTIF) ? sent_ : res);
+}
+
+/**
+ * Handle the result of a send
+ */
+void SendOperation::advance(int res)
+{
+    auto done = std::move(sends_.front());
+    sends_.pop_front();
+
+    if (!sends_.empty())
+    {
+        arm();
+    }
+
+    if (!done.callback)
+    {
+        return;
+    }
+
+    // Socket can destroy this object from the callback, nothing can run after it
+    if (res < 0)
+    {
+        done.callback(std::unexpected(std::error_code(-res, std::system_category())));
+    }
+    else
+    {
+        done.callback(static_cast<std::size_t>(res));
+    }
+}
+
+/**
+ * The last CQE means that the kernel left the memory, now the user can free it
+ */
+void SendOperation::discard(int, uint32_t)
+{
+    if (armed())
+    {
+        return;
+    }
+
+    auto failed = std::move(sends_);
+    sends_.clear();
+
+    for (auto &pending : failed)
+    {
+        if (pending.callback)
+        {
+            pending.callback(std::unexpected(std::error_code(ECANCELED, std::system_category())));
+        }
+    }
+}

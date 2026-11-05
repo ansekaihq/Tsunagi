@@ -1,11 +1,11 @@
 #pragma once
 
-#include "core/buffer.hpp"
+#include "core/completion.hpp"
+#include "core/options.hpp"
 
 #include <liburing.h>
 
 #include <cstddef>
-#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -13,60 +13,9 @@
 
 namespace kagune
 {
-    // Default SQ size of a loop
-    inline constexpr unsigned kDefaultEntries = 4096;
-
-    // Default size of the table of direct descriptors
-    inline constexpr unsigned kDefaultFixedFiles = 65536;
-
-    // Default time that NAPI polls the NIC before it sleeps
-    inline constexpr unsigned kDefaultBusyPollUs = 50;
-
-    enum class FileMode
-    {
-        Normal, // Streams use normal file descriptors
-        Fixed   // Streams live in a table of the ring, fd() is an index for the ring and not a real FD
-    };
-
-    enum class SubmitMode
-    {
-        Normal, // run() submits with a system call
-        Sqpoll  // A kernel thread reads the SQ, system calls go away but it uses a CPU
-    };
-
-    enum class NapiMode
-    {
-        Off,
-        BusyPoll // Poll the NIC while waiting, latency gets lower but it uses a CPU
-    };
-
-    struct LoopOptions
-    {
-        unsigned entries = kDefaultEntries;
-        unsigned buffer_count = kDefaultBufferCount;
-        unsigned buffer_size = kDefaultBufferSize;
-        unsigned fixed_files = kDefaultFixedFiles;
-        unsigned busy_poll_us = kDefaultBusyPollUs;
-        int cpu = -1; // CPU to pin the thread of the loop, -1 leaves it free
-        bool registered_buffers = false; // Needed for WriteMode::ZctxFixed, counts against ulimit -l
-        HugePageMode huge_page_mode = HugePageMode::Auto;
-        BufferMode buffer_mode = BufferMode::Fixed;
-        FileMode file_mode = FileMode::Normal;
-        SubmitMode submit_mode = SubmitMode::Normal;
-        NapiMode napi_mode = NapiMode::Off;
-    };
-
     namespace detail
     {
-        // Base of everything that waits for a CQE, its address is the user_data of the SQE
-        class Completion
-        {
-        public:
-            virtual ~Completion() = default;
-
-            // Called for every CQE, multi shot operations are called more than once
-            virtual void complete(int res, uint32_t flags) = 0;
-        };
+        class BufferRing;
     } // namespace detail
 
     // A loop belongs to the thread that created it, it can not be used from other threads

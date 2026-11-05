@@ -1,5 +1,7 @@
 #include "core/loop.hpp"
 
+#include "core/buffer_ring.hpp"
+
 #include <sched.h>
 
 #include <cerrno>
