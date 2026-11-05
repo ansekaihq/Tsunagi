@@ -1,4 +1,5 @@
 #include "kagune/kagune.hpp"
+#include "support/loop.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -12,7 +13,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -36,6 +36,7 @@ using kagune::net::tcp::Stream;
 using kagune::net::tcp::WriteResult;
 using kagune::net::udp::UdpSocket;
 using kagune::test::connect_to;
+using kagune::test::open_loop;
 using kagune::test::port_of;
 using kagune::test::random_bytes;
 using kagune::test::read_all;
@@ -43,23 +44,6 @@ using kagune::test::write_all;
 
 namespace
 {
-    // Kernel frees the locked memory of old rings a little later, so a new ring can wait for it
-    std::unique_ptr<Loop> open_loop(const LoopOptions &options)
-    {
-        for (int retry = 0;; retry++)
-        {
-            try
-            {
-                return std::make_unique<Loop>(options);
-            }
-            catch (const std::system_error &error)
-            {
-                KAGUNE_CHECK(error.code().value() == ENOMEM && retry < 300);
-                ::usleep(10000);
-            }
-        }
-    }
-
     // Accept a connection and send everything back
     void echo(const LoopOptions &options, WriteMode mode)
     {

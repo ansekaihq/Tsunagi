@@ -1,4 +1,5 @@
 #include "kagune/kagune.hpp"
+#include "support/loop.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -21,6 +22,7 @@ using kagune::net::tcp::Stream;
 using kagune::net::tcp::WriteResult;
 using kagune::net::udp::RecvResult;
 using kagune::net::udp::UdpSocket;
+using kagune::test::open_loop;
 using kagune::test::port_of;
 using kagune::test::random_bytes;
 using kagune::test::read_all;
@@ -229,7 +231,8 @@ KAGUNE_TEST(pool_data_reaches_the_peer_in_every_mode)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx, WriteMode::ZctxFixed, WriteMode::Coalesced})
     {
-        Loop loop(kRegisteredPool);
+        auto owner = open_loop(kRegisteredPool);
+        Loop &loop = *owner;
         auto pair = socket_pair();
         Stream stream(loop, pair.server);
         std::string expected;
@@ -285,7 +288,8 @@ KAGUNE_TEST(slot_returns_after_the_write)
 
 KAGUNE_TEST(heap_buffer_can_be_sent)
 {
-    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .write_small_count = 0, .write_medium_count = 0, .write_large_count = 0, .registered_buffers = true});
+    auto owner = open_loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .write_small_count = 0, .write_medium_count = 0, .write_large_count = 0, .registered_buffers = true});
+    Loop &loop = *owner;
     auto pair = socket_pair();
     Stream stream(loop, pair.server);
     std::string data = random_bytes(1 << 20);
@@ -345,7 +349,8 @@ KAGUNE_TEST(udp_sends_pool_data)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx, WriteMode::ZctxFixed})
     {
-        Loop loop(kRegisteredPool);
+        auto owner = open_loop(kRegisteredPool);
+        Loop &loop = *owner;
         auto server = UdpSocket::bind(loop, 0);
         auto client = UdpSocket::bind(loop, 0);
         std::string received;

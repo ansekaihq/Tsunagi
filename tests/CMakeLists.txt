@@ -1,6 +1,6 @@
 find_package(Threads REQUIRED)
 
-add_library(kagune_test_support STATIC support/test.cpp support/net.cpp)
+add_library(kagune_test_support STATIC support/test.cpp support/net.cpp support/loop.cpp)
 target_include_directories(kagune_test_support PUBLIC .)
 target_link_libraries(kagune_test_support PUBLIC kagune Threads::Threads)
 
