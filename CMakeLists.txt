@@ -24,11 +24,14 @@ target_link_libraries(kagune PUBLIC PkgConfig::URING)
 target_compile_options(kagune PRIVATE -Wall -Wextra)
 
 # Link time optimization for release builds
-include(CheckIPOSupported)
-check_ipo_supported(RESULT KAGUNE_LTO OUTPUT KAGUNE_LTO_ERROR)
-if(KAGUNE_LTO)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-    set_target_properties(kagune PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+# A project that uses kagune decides this itself, its linker can't read LTO objects without it
+if(PROJECT_IS_TOP_LEVEL)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT KAGUNE_LTO OUTPUT KAGUNE_LTO_ERROR)
+    if(KAGUNE_LTO)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        set_target_properties(kagune PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    endif()
 endif()
 
 # Build examples and tests only when kagune is not a subproject
