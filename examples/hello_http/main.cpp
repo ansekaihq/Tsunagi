@@ -14,6 +14,8 @@ using kagune::net::tcp::Stream;
  * Constants
  */
 constexpr uint16_t kPort = 8080;
+constexpr unsigned kEntries = 256;
+constexpr int kCpu = 0;
 constexpr std::string_view kHeaderEnd = "\r\n\r\n";
 constexpr std::string_view kResponse = "HTTP/1.1 200 OK\r\n"
                                        "Content-Type: text/plain\r\n"
@@ -31,7 +33,12 @@ struct Client
 
 int main()
 {
-    kagune::Loop loop;
+    // Responses are constants, so the write pool would only waste memory
+    kagune::Loop loop({.entries = kEntries,
+                       .write_small_count = 0,
+                       .write_medium_count = 0,
+                       .write_large_count = 0,
+                       .cpu = kCpu});
 
     auto listener = Listener::listen(loop, kPort);
 

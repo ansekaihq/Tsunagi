@@ -46,8 +46,13 @@ std::string make_response(unsigned id)
 // Every worker has its own loop, listener and clients, so nothing is shared between threads
 void worker(unsigned id)
 {
-    // Every worker stays on its own CPU
-    kagune::Loop loop({.entries = kEntries, .cpu = static_cast<int>(id), .huge_page_mode = kagune::HugePageMode::Hugetlb});
+    // Every worker stays on its own CPU, responses live in the worker so the write pool would only waste memory
+    kagune::Loop loop({.entries = kEntries,
+                       .write_small_count = 0,
+                       .write_medium_count = 0,
+                       .write_large_count = 0,
+                       .cpu = static_cast<int>(id),
+                       .huge_page_mode = kagune::HugePageMode::Hugetlb});
 
     // Shared port lets the kernel spread connections between the listeners of workers
     auto listener = Listener::listen(loop, kPort, {.port_mode = kagune::PortMode::Shared});
@@ -83,7 +88,8 @@ void worker(unsigned id)
             while ((end = client.request.find(kHeaderEnd)) != std::string::npos)
             {
                 client.request.erase(0, end + kHeaderEnd.size());
-                client.stream.write(response, {}, kagune::WriteMode::ZctxFixed);
+                // Zero copy costs more than it saves on a response this small
+                client.stream.write(response);
             }
         }, kagune::RecvMode::Multishot); });
 

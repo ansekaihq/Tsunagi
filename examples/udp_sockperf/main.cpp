@@ -1,8 +1,15 @@
 #include "kagune/kagune.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <iostream>
+#include <system_error>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
 
 using kagune::net::udp::RecvResult;
 using kagune::net::udp::UdpSocket;
@@ -11,20 +18,32 @@ using kagune::net::udp::UdpSocket;
  * Constants
  */
 constexpr uint16_t kPort = 9001;
+constexpr unsigned kMaxWorkers = 16;
+constexpr unsigned kEntries = 1024;
+constexpr unsigned kBufferCount = 1024;
+constexpr unsigned kBufferSize = 512; // Sockperf packets are small, this keeps the ring inside the CPU cache
 constexpr std::size_t kHeaderSize = 14;
 constexpr std::size_t kFlagsOffset = 9;
 constexpr char kClientFlag = 0x01; // Client ignores packets that still have this flag
 constexpr char kPongFlag = 0x02;   // Client waits for a reply to this packet
 
-// Answers sockperf clients and prints the received packets per second
-int main()
-{
-    kagune::Loop loop;
+// Packets of all workers since the last report
+std::atomic<uint64_t> g_packets{0};
 
-    auto socket = UdpSocket::bind(loop, kPort);
+// Answers sockperf clients
+void worker(unsigned id)
+{
+    kagune::Loop loop({.entries = kEntries,
+                       .buffer_count = kBufferCount,
+                       .buffer_size = kBufferSize,
+                       .write_small_count = 0,
+                       .write_medium_count = 0,
+                       .write_large_count = 0,
+                       .cpu = static_cast<int>(id)});
+
+    auto socket = UdpSocket::bind(loop, kPort, {.port_mode = kagune::PortMode::Shared});
 
     uint64_t packets = 0;
-    auto last_report = std::chrono::steady_clock::now();
 
     socket.on_recv([&](RecvResult packet)
     {
@@ -35,15 +54,6 @@ int main()
         }
 
         packets++;
-
-        auto now = std::chrono::steady_clock::now();
-        if (now - last_report >= std::chrono::seconds(1))
-        {
-            std::cout << packets << " packets/s" << std::endl;
-
-            packets = 0;
-            last_report = now;
-        }
 
         if (packet->data.size() < kHeaderSize)
         {
@@ -61,7 +71,49 @@ int main()
         socket.send_to(std::move(packet->data), packet->from);
     });
 
-    std::cout << "listening on udp://localhost:" << kPort << std::endl;
+    // Workers keep their own counter, a shared one would slow down every packet
+    kagune::Timer publish(loop);
+
+    publish.every(100ms, [&]
+    {
+        g_packets.fetch_add(packets, std::memory_order_relaxed);
+        packets = 0;
+    });
+
+    // The first worker prints the total
+    kagune::Timer report(loop);
+
+    if (id == 0)
+    {
+        report.every(1s, []
+        {
+            std::cout << g_packets.exchange(0, std::memory_order_relaxed) << " packets/s" << std::endl;
+        });
+    }
 
     loop.run();
+}
+
+// Answers sockperf clients and prints the received packets per second
+int main()
+{
+    unsigned count = std::clamp(std::thread::hardware_concurrency() / 2, 1u, kMaxWorkers);
+
+    std::vector<std::jthread> workers;
+    for (unsigned id = 0; id < count; id++)
+    {
+        workers.emplace_back([id]
+        {
+            try
+            {
+                worker(id);
+            }
+            catch (const std::system_error &error)
+            {
+                std::cerr << "worker " << id << " failed: " << error.what() << std::endl;
+            }
+        });
+    }
+
+    std::cout << count << " workers are listening on udp://localhost:" << kPort << std::endl;
 }
