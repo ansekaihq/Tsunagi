@@ -6,6 +6,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(URING REQUIRED IMPORTED_TARGET liburing) # Find the lib uring
 
+# Sanitizers for test runs
+option(KAGUNE_SANITIZE "Build with address and undefined behavior sanitizers" OFF)
+if(KAGUNE_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 file(GLOB_RECURSE KAGUNE_SOURCES CONFIGURE_DEPENDS src/*.cpp) # Find the all sources
 
 add_library(kagune STATIC ${KAGUNE_SOURCES}) # Build sources as kagune
@@ -24,10 +31,13 @@ if(KAGUNE_LTO)
     set_target_properties(kagune PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 endif()
 
-# Build examples only when kagune is not a subproject
+# Build examples and tests only when kagune is not a subproject
 if(PROJECT_IS_TOP_LEVEL)
     add_subdirectory(examples/hello_http)
     add_subdirectory(examples/multithread_http)
     add_subdirectory(examples/udp_echo)
     add_subdirectory(examples/udp_sockperf)
+
+    enable_testing()
+    add_subdirectory(tests)
 endif()
