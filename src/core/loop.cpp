@@ -3,7 +3,10 @@
 #include "kagune/core/buffer_ring.hpp"
 
 #include <sched.h>
+#include <sys/eventfd.h>
 #include <sys/uio.h>
+
+#include <unistd.h>
 
 #include <cerrno>
 #include <system_error>
@@ -24,7 +27,8 @@ constexpr unsigned kRegisteredRegions = 2;
 constexpr int kReceiveRegion = 0;
 constexpr int kWriteRegion = 1;
 
-Loop::Loop(const LoopOptions &options) : options_(options), running_(false), stopping_(false), pending_(0)
+Loop::Loop(const LoopOptions &options)
+    : options_(options), running_(false), stopping_(false), pending_(0), wake_fd_(-1), waker_(*this)
 {
     // Memory of the ring is allocated near the CPU when the thread is already there
     if (options_.cpu >= 0)
@@ -102,9 +106,23 @@ Loop::Loop(const LoopOptions &options) : options_(options), running_(false), sto
                 throw std::system_error(-ret, std::system_category(), "io_uring_register_buffers");
             }
         }
+
+        // A blocking eventfd, the ring waits on it without a thread
+        wake_fd_ = ::eventfd(0, EFD_CLOEXEC);
+        if (wake_fd_ < 0)
+        {
+            throw std::system_error(errno, std::system_category(), "eventfd");
+        }
+
+        waker_.arm();
     }
     catch (...)
     {
+        if (wake_fd_ >= 0)
+        {
+            ::close(wake_fd_);
+        }
+
         write_pool_.reset();
         buffers_.reset();
         io_uring_queue_exit(&ring_);
@@ -125,10 +143,42 @@ Loop::~Loop()
     write_pool_.reset();
     buffers_.reset();
     io_uring_queue_exit(&ring_);
+    ::close(wake_fd_);
 }
 
 void Loop::Ignorer::complete(int, uint32_t)
 {
+}
+
+Loop::Waker::Waker(Loop &loop) : loop_(loop), value_(0)
+{
+}
+
+/**
+ * Wait for the next post
+ */
+void Loop::Waker::arm()
+{
+    io_uring_prep_read(loop_.get_sqe(this), loop_.wake_fd_, &value_, sizeof(value_), 0);
+}
+
+/**
+ * Move the posted functions to the ticks
+ */
+void Loop::Waker::complete(int, uint32_t)
+{
+    {
+        std::lock_guard lock(loop_.posted_mutex_);
+
+        for (auto &fn : loop_.posted_)
+        {
+            loop_.next_ticks_.push_back(std::move(fn));
+        }
+
+        loop_.posted_.clear();
+    }
+
+    arm();
 }
 
 /**
@@ -139,7 +189,7 @@ void Loop::run()
     running_ = true;
     stopping_ = false;
 
-    while (running_ && (pending_ > 0 || !next_ticks_.empty()))
+    while (running_ && (has_work() || !next_ticks_.empty()))
     {
         wait();
     }
@@ -163,6 +213,30 @@ void Loop::stop()
 void Loop::next_tick(std::function<void()> fn)
 {
     next_ticks_.push_back(std::move(fn));
+}
+
+/**
+ * Run the function on the thread of the loop
+ */
+void Loop::post(std::function<void()> fn)
+{
+    {
+        std::lock_guard lock(posted_mutex_);
+        posted_.push_back(std::move(fn));
+    }
+
+    uint64_t one = 1;
+
+    // The counter of an eventfd only overflows after 2^64 writes, the result has nothing to tell
+    [[maybe_unused]] ssize_t written = ::write(wake_fd_, &one, sizeof(one));
+}
+
+/**
+ * Is something other than the waker in the kernel
+ */
+bool Loop::has_work() const
+{
+    return pending_ > 1;
 }
 
 /**
@@ -293,7 +367,7 @@ void Loop::wait()
     run_ticks();
 
     // Ticks and stop must not wait for the kernel, and nothing will come without pending operations
-    unsigned wait_nr = (next_ticks_.empty() && pending_ > 0 && !stopping_) ? 1 : 0;
+    unsigned wait_nr = (next_ticks_.empty() && has_work() && !stopping_) ? 1 : 0;
 
     int ret = io_uring_submit_and_wait(&ring_, wait_nr);
     if (ret < 0 && ret != -EINTR && ret != -EAGAIN && ret != -EBUSY)

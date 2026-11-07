@@ -331,3 +331,124 @@ KAGUNE_TEST(cpu_option_pins_the_thread)
 
     other.join();
 }
+
+KAGUNE_TEST(post_runs_on_the_loop_thread)
+{
+    Pipe pipe;
+    Loop loop(small_loop());
+    TestCompletion read;
+    std::thread::id ran_on;
+    char byte;
+
+    // A read that never ends, so the loop sleeps until the post wakes it
+    io_uring_prep_read(loop.get_sqe(&read), pipe.fds[0], &byte, 1, 0);
+
+    std::thread other([&]
+    {
+        ::usleep(30000);
+
+        loop.post([&]
+        {
+            ran_on = std::this_thread::get_id();
+            loop.stop();
+        });
+    });
+
+    loop.run();
+    other.join();
+
+    KAGUNE_CHECK(ran_on == std::this_thread::get_id());
+}
+
+KAGUNE_TEST(posts_keep_their_order)
+{
+    Pipe pipe;
+    Loop loop(small_loop());
+    TestCompletion read;
+    std::vector<int> order;
+    char byte;
+
+    io_uring_prep_read(loop.get_sqe(&read), pipe.fds[0], &byte, 1, 0);
+
+    std::thread other([&]
+    {
+        for (int index = 0; index < 10000; index++)
+        {
+            loop.post([&order, &loop, index]
+            {
+                order.push_back(index);
+
+                if (index == 9999)
+                {
+                    loop.stop();
+                }
+            });
+        }
+    });
+
+    loop.run();
+    other.join();
+
+    KAGUNE_CHECK(order.size() == 10000);
+
+    for (int index = 0; index < 10000; index++)
+    {
+        KAGUNE_CHECK(order[index] == index);
+    }
+}
+
+KAGUNE_TEST(post_can_come_before_run)
+{
+    Pipe pipe;
+    Loop loop(small_loop());
+    TestCompletion read;
+    char byte;
+    int count = 0;
+
+    io_uring_prep_read(loop.get_sqe(&read), pipe.fds[0], &byte, 1, 0);
+
+    loop.post([&]
+    {
+        count++;
+        loop.stop();
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(count == 1);
+}
+
+KAGUNE_TEST(post_does_not_keep_run_alive)
+{
+    Loop loop(small_loop());
+
+    loop.run();
+    loop.wait();
+}
+
+KAGUNE_TEST(post_works_with_sqpoll)
+{
+    Pipe pipe;
+    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .submit_mode = kagune::SubmitMode::Sqpoll});
+    TestCompletion read;
+    char byte;
+    int count = 0;
+
+    io_uring_prep_read(loop.get_sqe(&read), pipe.fds[0], &byte, 1, 0);
+
+    std::thread other([&]
+    {
+        ::usleep(10000);
+
+        loop.post([&]
+        {
+            count++;
+            loop.stop();
+        });
+    });
+
+    loop.run();
+    other.join();
+
+    KAGUNE_CHECK(count == 1);
+}

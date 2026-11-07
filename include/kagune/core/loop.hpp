@@ -10,9 +10,11 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace kagune
 {
@@ -43,6 +45,10 @@ namespace kagune
 
         // Run the function on the next iteration
         void next_tick(std::function<void()> fn);
+
+        // Run the function on the thread of the loop, this is the only call that is safe from other threads
+        // It wakes a sleeping loop but it doesn't keep run() alive
+        void post(std::function<void()> fn);
 
         // Get the options of this loop
         const LoopOptions &options() const;
@@ -79,12 +85,31 @@ namespace kagune
         void wait();
 
     private:
+        // Reads the eventfd that post() writes to
+        class Waker : public detail::Completion
+        {
+        public:
+            explicit Waker(Loop &loop);
+
+            // Wait for the next post
+            void arm();
+
+            void complete(int res, uint32_t flags) override;
+
+        private:
+            Loop &loop_;
+            uint64_t value_;
+        };
+
         // Target of SQEs that nobody waits for
         class Ignorer : public detail::Completion
         {
         public:
             void complete(int res, uint32_t flags) override;
         };
+
+        // Is something other than the waker in the kernel
+        bool has_work() const;
 
         // Run the ticks that are queued before this call
         void run_ticks();
@@ -102,5 +127,9 @@ namespace kagune
         Ignorer ignorer_;
         std::unique_ptr<detail::BufferRing> buffers_;
         std::unique_ptr<detail::WritePool> write_pool_;
+        int wake_fd_;
+        std::mutex posted_mutex_;
+        std::vector<std::function<void()>> posted_;
+        Waker waker_;
     };
 } // namespace kagune
