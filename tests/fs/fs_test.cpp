@@ -1,0 +1,341 @@
+#include "kagune/kagune.hpp"
+#include "support/test.hpp"
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <system_error>
+#include <thread>
+#include <vector>
+
+using kagune::Loop;
+using kagune::LoopOptions;
+using kagune::fs::DoneResult;
+using kagune::fs::File;
+using kagune::fs::IoResult;
+using kagune::fs::OpenOptions;
+using kagune::fs::OpenResult;
+using kagune::fs::StatusResult;
+
+namespace
+{
+    constexpr LoopOptions kSmallLoop{.entries = 64, .buffer_count = 16, .buffer_size = 2048};
+
+    // A folder that is removed at the end of the test
+    class TempFolder
+    {
+    public:
+        TempFolder()
+        {
+            char pattern[] = "/tmp/kagune_fs_XXXXXX";
+            KAGUNE_CHECK(::mkdtemp(pattern) != nullptr);
+            path_ = pattern;
+        }
+
+        ~TempFolder()
+        {
+            std::filesystem::remove_all(path_);
+        }
+
+        std::string operator/(const std::string &name) const
+        {
+            return path_ + "/" + name;
+        }
+
+    private:
+        std::string path_;
+    };
+
+    std::string pattern(std::size_t size, char seed)
+    {
+        std::string data(size, '\0');
+
+        for (std::size_t index = 0; index < size; index++)
+        {
+            data[index] = static_cast<char>(seed + index * 31 % 251);
+        }
+
+        return data;
+    }
+
+    File open_now(Loop &loop, const std::string &path, OpenOptions options)
+    {
+        std::optional<File> opened;
+
+        File::open(loop, path, options, [&](OpenResult result)
+        {
+            KAGUNE_CHECK(result.has_value());
+            opened.emplace(std::move(*result));
+        });
+
+        loop.run();
+        KAGUNE_CHECK(opened.has_value());
+
+        return std::move(*opened);
+    }
+} // namespace
+
+KAGUNE_TEST(write_then_read_back)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    File file = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
+    std::string data = pattern(3 << 20, 7);
+    std::string back(data.size(), '\0');
+    bool synced = false;
+
+    file.write(0, data, [&](IoResult written)
+    {
+        KAGUNE_CHECK(written.has_value() && *written == data.size());
+
+        file.sync([&](DoneResult done)
+        {
+            KAGUNE_CHECK(done.has_value());
+            synced = true;
+
+            file.read(0, back, [&](IoResult read)
+            {
+                KAGUNE_CHECK(read.has_value() && *read == data.size());
+            });
+        });
+    });
+
+    loop.run();
+
+    KAGUNE_CHECK(synced);
+    KAGUNE_CHECK(back == data);
+    KAGUNE_CHECK(file.pending() == 0);
+}
+
+KAGUNE_TEST(read_stops_at_the_end)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    File file = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
+    std::string buffer(100, 'x');
+    std::size_t count = 999;
+
+    file.write(0, "hello", [&](IoResult) {});
+    loop.run();
+
+    file.read(2, buffer, [&](IoResult read) { count = *read; });
+    loop.run();
+
+    KAGUNE_CHECK(count == 3 && buffer.substr(0, 3) == "llo");
+
+    file.read(50, buffer, [&](IoResult read) { count = *read; });
+    loop.run();
+
+    KAGUNE_CHECK(count == 0);
+}
+
+KAGUNE_TEST(many_writes_at_once_land_at_their_offsets)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    File file = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
+    std::vector<std::string> parts;
+    int finished = 0;
+
+    for (int index = 0; index < 32; index++)
+    {
+        parts.push_back(pattern(65536, static_cast<char>(index)));
+    }
+
+    // More than the ring holds, the loop submits and makes room by itself
+    for (int index = 31; index >= 0; index--)
+    {
+        file.write(static_cast<uint64_t>(index) * 65536, parts[index], [&](IoResult written)
+        {
+            KAGUNE_CHECK(written.has_value() && *written == 65536);
+            finished++;
+        });
+    }
+
+    loop.run();
+    KAGUNE_CHECK(finished == 32);
+
+    std::string back(32 * 65536, '\0');
+
+    file.read(0, back, [&](IoResult read) { KAGUNE_CHECK(*read == back.size()); });
+    loop.run();
+
+    for (int index = 0; index < 32; index++)
+    {
+        KAGUNE_CHECK(back.substr(static_cast<std::size_t>(index) * 65536, 65536) == parts[index]);
+    }
+}
+
+KAGUNE_TEST(a_pool_buffer_lives_until_the_write_ends)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    File file = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
+    auto buffer = loop.allocate(4096);
+
+    KAGUNE_CHECK(buffer.has_value());
+    buffer->append(pattern(4096, 3));
+
+    file.write(10, std::move(*buffer), [&](IoResult written) { KAGUNE_CHECK(*written == 4096); });
+    loop.run();
+
+    std::string back(4096, '\0');
+
+    file.read(10, back, [&](IoResult) {});
+    loop.run();
+
+    KAGUNE_CHECK(back == pattern(4096, 3));
+}
+
+KAGUNE_TEST(errors_come_back_as_codes)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    std::error_code missing;
+    std::error_code exists;
+
+    File::open(loop, folder / "nothing", {}, [&](OpenResult result) { missing = result.error(); });
+    loop.run();
+
+    File first = open_now(loop, folder / "a", {.write = true, .create = true});
+
+    File::open(loop, folder / "a", {.write = true, .create = true, .exclusive = true}, [&](OpenResult result) { exists = result.error(); });
+    loop.run();
+
+    KAGUNE_CHECK(missing == std::errc::no_such_file_or_directory);
+    KAGUNE_CHECK(exists == std::errc::file_exists);
+
+    File reader = open_now(loop, folder / "a", {.read = true});
+    std::error_code denied;
+
+    reader.write(0, "x", [&](IoResult written) { denied = written.error(); });
+    loop.run();
+
+    KAGUNE_CHECK(denied == std::errc::bad_file_descriptor);
+}
+
+KAGUNE_TEST(paths_can_be_made_renamed_and_removed)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    int steps = 0;
+
+    kagune::fs::make_directory(loop, folder / "data", [&](DoneResult done)
+    {
+        KAGUNE_CHECK(done.has_value());
+        steps++;
+    });
+    loop.run();
+
+    File file = open_now(loop, folder / "data/new", {.write = true, .create = true});
+
+    file.write(0, "twelve bytes", [&](IoResult) {});
+    loop.run();
+
+    kagune::fs::rename(loop, folder / "data/new", folder / "data/final", [&](DoneResult done)
+    {
+        KAGUNE_CHECK(done.has_value());
+
+        kagune::fs::status(loop, folder / "data/final", [&](StatusResult status)
+        {
+            KAGUNE_CHECK(status.has_value() && status->size == 12 && !status->directory);
+            steps++;
+        });
+    });
+    loop.run();
+
+    kagune::fs::status(loop, folder / "data", [&](StatusResult status) { KAGUNE_CHECK(status->directory); });
+    kagune::fs::status(loop, folder / "data/new", [&](StatusResult status) { KAGUNE_CHECK(status.error() == std::errc::no_such_file_or_directory); });
+    loop.run();
+
+    kagune::fs::remove(loop, folder / "data/final", [&](DoneResult done)
+    {
+        KAGUNE_CHECK(done.has_value());
+
+        kagune::fs::remove(loop, folder / "data", [&](DoneResult gone)
+        {
+            KAGUNE_CHECK(gone.has_value());
+            steps++;
+        }, true);
+    });
+    loop.run();
+
+    KAGUNE_CHECK(steps == 3);
+    KAGUNE_CHECK(!std::filesystem::exists(folder / "data"));
+}
+
+KAGUNE_TEST(a_folder_can_be_synced)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    File directory = open_now(loop, folder / "", {.directory = true});
+    bool synced = false;
+
+    directory.sync([&](DoneResult done)
+    {
+        KAGUNE_CHECK(done.has_value());
+        synced = true;
+    }, false);
+    loop.run();
+
+    KAGUNE_CHECK(synced);
+}
+
+KAGUNE_TEST(a_dropped_file_stops_its_calls_safely)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    bool called = false;
+
+    {
+        File file = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
+        std::string data = pattern(8 << 20, 1);
+
+        // The data dies with this scope, the kernel must not read it after the stop
+        for (int index = 0; index < 8; index++)
+        {
+            file.write(static_cast<uint64_t>(index) << 23, data, [&](IoResult) { called = true; });
+        }
+    }
+
+    loop.run();
+
+    KAGUNE_CHECK(!called);
+}
+
+KAGUNE_TEST(a_callback_can_drop_its_own_file)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    auto file = std::make_unique<File>(open_now(loop, folder / "a", {.read = true, .write = true, .create = true}));
+    int calls = 0;
+
+    file->write(0, "first", [&](IoResult)
+    {
+        calls++;
+        file.reset();
+    });
+    file->sync([&](DoneResult) { calls++; });
+    loop.run();
+
+    KAGUNE_CHECK(calls == 1 && !file);
+}
+
+KAGUNE_TEST(a_moved_file_keeps_working)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    File first = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
+    std::size_t written = 0;
+
+    first.write(0, "moved", [&](IoResult count) { written = *count; });
+
+    File second(std::move(first));
+
+    loop.run();
+
+    KAGUNE_CHECK(written == 5 && first.fd() == -1 && second.fd() >= 0 && second.pending() == 0);
+}
