@@ -58,14 +58,15 @@ namespace kagune::fs
     class File
     {
     public:
-        // Take ownership of an FD
-        File(kagune::Loop &loop, int fd);
+        // Take ownership of an FD, a file that doesn't own it leaves it open at the end
+        // An FD that more loops share is borrowed by a file on each of them, its owner keeps it open for all of them
+        File(kagune::Loop &loop, int fd, bool owned = true);
 
         // Move
         File(File &&other) noexcept;
         File &operator=(File &&other) noexcept;
 
-        // Destructor, closes the FD
+        // Destructor, closes an owned FD
         ~File();
 
         // Open a file

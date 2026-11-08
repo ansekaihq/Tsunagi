@@ -339,3 +339,36 @@ KAGUNE_TEST(a_moved_file_keeps_working)
 
     KAGUNE_CHECK(written == 5 && first.fd() == -1 && second.fd() >= 0 && second.pending() == 0);
 }
+
+KAGUNE_TEST(two_loops_share_one_file)
+{
+    TempFolder folder;
+    Loop owner_loop(kSmallLoop);
+    File owner = open_now(owner_loop, folder / "a", {.read = true, .write = true, .create = true});
+    std::string first = pattern(4096, 1);
+    std::string second = pattern(4096, 2);
+    std::size_t written = 0;
+
+    // Another thread writes through its own ring, the owner keeps the FD open
+    std::thread other([&]
+    {
+        Loop loop(kSmallLoop);
+        File borrowed(loop, owner.fd(), false);
+
+        borrowed.write(4096, second, [&](IoResult count) { written = *count; });
+        loop.run();
+    });
+
+    other.join();
+
+    owner.write(0, first, [&](IoResult) {});
+    owner_loop.run();
+
+    std::string back(8192, '\0');
+
+    owner.read(0, back, [&](IoResult read) { KAGUNE_CHECK(*read == back.size()); });
+    owner_loop.run();
+
+    KAGUNE_CHECK(written == 4096 && back == first + second);
+    KAGUNE_CHECK(::fcntl(owner.fd(), F_GETFD) >= 0);
+}

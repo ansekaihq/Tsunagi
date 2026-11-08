@@ -83,6 +83,7 @@ struct File::State
 {
     kagune::Loop *loop;
     int fd;
+    bool owned;
     std::unordered_map<FileOperation *, std::unique_ptr<FileOperation>> operations;
 };
 
@@ -254,7 +255,7 @@ void FileOperation::leave()
     owner_->operations.erase(this);
 }
 
-File::File(kagune::Loop &loop, int fd) : state_(std::make_unique<State>(State{&loop, fd, {}}))
+File::File(kagune::Loop &loop, int fd, bool owned) : state_(std::make_unique<State>(State{&loop, fd, owned, {}}))
 {
 }
 
@@ -288,7 +289,7 @@ File::~File()
 
     state_->operations.clear();
 
-    if (state_->fd >= 0)
+    if (state_->fd >= 0 && state_->owned)
     {
         ::close(state_->fd);
     }
