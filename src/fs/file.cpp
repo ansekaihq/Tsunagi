@@ -1,6 +1,6 @@
-#include "kagune/fs/file.hpp"
+#include "tsunagi/fs/file.hpp"
 
-#include "kagune/core/operation.hpp"
+#include "tsunagi/core/operation.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -14,19 +14,19 @@
 /**
  * Usings
  */
-using kagune::fs::DoneCallback;
-using kagune::fs::DoneResult;
-using kagune::fs::File;
-using kagune::fs::IoCallback;
-using kagune::fs::IoResult;
-using kagune::fs::OpenCallback;
-using kagune::fs::OpenOptions;
-using kagune::fs::StatusCallback;
+using tsunagi::fs::DoneCallback;
+using tsunagi::fs::DoneResult;
+using tsunagi::fs::File;
+using tsunagi::fs::IoCallback;
+using tsunagi::fs::IoResult;
+using tsunagi::fs::OpenCallback;
+using tsunagi::fs::OpenOptions;
+using tsunagi::fs::StatusCallback;
 
-namespace kagune::fs::detail
+namespace tsunagi::fs::detail
 {
     // One call on a file or a path, it finishes once even when the kernel needs many steps for it
-    class FileOperation : public kagune::detail::Operation
+    class FileOperation : public tsunagi::detail::Operation
     {
     public:
         enum class Kind
@@ -41,7 +41,7 @@ namespace kagune::fs::detail
             Status
         };
 
-        FileOperation(kagune::Loop &loop, int fd, Kind kind, File::State *owner) : Operation(loop, fd), kind_(kind), owner_(owner)
+        FileOperation(tsunagi::Loop &loop, int fd, Kind kind, File::State *owner) : Operation(loop, fd), kind_(kind), owner_(owner)
         {
         }
 
@@ -51,7 +51,7 @@ namespace kagune::fs::detail
         uint64_t offset_ = 0;
         char *target_ = nullptr;          // Read
         std::string_view data_;           // Write
-        kagune::WriteBuffer buffer_ = {}; // Write that owns its data
+        tsunagi::WriteBuffer buffer_ = {}; // Write that owns its data
         std::size_t size_ = 0;
         std::size_t done_ = 0;
         unsigned flags_ = 0;
@@ -75,13 +75,13 @@ namespace kagune::fs::detail
         // Detach from the owner, the owner frees this object
         void leave();
     };
-} // namespace kagune::fs::detail
+} // namespace tsunagi::fs::detail
 
-using kagune::fs::detail::FileOperation;
+using tsunagi::fs::detail::FileOperation;
 
 struct File::State
 {
-    kagune::Loop *loop;
+    tsunagi::Loop *loop;
     int fd;
     bool owned;
     std::unordered_map<FileOperation *, std::unique_ptr<FileOperation>> operations;
@@ -96,7 +96,7 @@ namespace
 
     // Start a call on a path, the loop keeps it alive until its last CQE
     template <typename Callback>
-    void start_path(kagune::Loop &loop, std::unique_ptr<FileOperation> operation, Callback callback)
+    void start_path(tsunagi::Loop &loop, std::unique_ptr<FileOperation> operation, Callback callback)
     {
         operation->callback_ = std::move(callback);
         operation->arm();
@@ -190,11 +190,11 @@ void FileOperation::finish(int res, uint32_t)
     {
         if (res < 0)
         {
-            deliver<OpenCallback>(kagune::fs::OpenResult(std::unexpected(error_of(res))));
+            deliver<OpenCallback>(tsunagi::fs::OpenResult(std::unexpected(error_of(res))));
             return;
         }
 
-        deliver<OpenCallback>(kagune::fs::OpenResult(File(loop(), res)));
+        deliver<OpenCallback>(tsunagi::fs::OpenResult(File(loop(), res)));
         return;
     }
 
@@ -202,11 +202,11 @@ void FileOperation::finish(int res, uint32_t)
     {
         if (res < 0)
         {
-            deliver<StatusCallback>(kagune::fs::StatusResult(std::unexpected(error_of(res))));
+            deliver<StatusCallback>(tsunagi::fs::StatusResult(std::unexpected(error_of(res))));
             return;
         }
 
-        deliver<StatusCallback>(kagune::fs::StatusResult(kagune::fs::FileStatus{status_.stx_size, S_ISDIR(status_.stx_mode)}));
+        deliver<StatusCallback>(tsunagi::fs::StatusResult(tsunagi::fs::FileStatus{status_.stx_size, S_ISDIR(status_.stx_mode)}));
         return;
     }
 
@@ -255,7 +255,7 @@ void FileOperation::leave()
     owner_->operations.erase(this);
 }
 
-File::File(kagune::Loop &loop, int fd, bool owned) : state_(std::make_unique<State>(State{&loop, fd, owned, {}}))
+File::File(tsunagi::Loop &loop, int fd, bool owned) : state_(std::make_unique<State>(State{&loop, fd, owned, {}}))
 {
 }
 
@@ -284,7 +284,7 @@ File::~File()
     for (auto &[key, operation] : state_->operations)
     {
         operation->owner_ = nullptr;
-        kagune::detail::Operation::stop(std::move(operation));
+        tsunagi::detail::Operation::stop(std::move(operation));
     }
 
     state_->operations.clear();
@@ -298,7 +298,7 @@ File::~File()
 /**
  * Open a file
  */
-void File::open(kagune::Loop &loop, std::string path, OpenOptions options, OpenCallback callback)
+void File::open(tsunagi::Loop &loop, std::string path, OpenOptions options, OpenCallback callback)
 {
     unsigned flags = O_CLOEXEC;
 
@@ -350,17 +350,17 @@ void File::read(uint64_t offset, std::span<char> buffer, IoCallback callback)
  */
 void File::write(uint64_t offset, std::string_view data, IoCallback callback)
 {
-    write(offset, data, kagune::WriteBuffer(), std::move(callback));
+    write(offset, data, tsunagi::WriteBuffer(), std::move(callback));
 }
 
-void File::write(uint64_t offset, kagune::WriteBuffer buffer, IoCallback callback)
+void File::write(uint64_t offset, tsunagi::WriteBuffer buffer, IoCallback callback)
 {
     std::string_view data = buffer.view();
 
     write(offset, data, std::move(buffer), std::move(callback));
 }
 
-void File::write(uint64_t offset, std::string_view data, kagune::WriteBuffer owner, IoCallback callback)
+void File::write(uint64_t offset, std::string_view data, tsunagi::WriteBuffer owner, IoCallback callback)
 {
     if (data.empty())
     {
@@ -405,7 +405,7 @@ std::size_t File::pending() const { return state_ ? state_->operations.size() : 
 /**
  * Delete a file
  */
-void kagune::fs::remove(kagune::Loop &loop, std::string path, DoneCallback callback, bool folder)
+void tsunagi::fs::remove(tsunagi::Loop &loop, std::string path, DoneCallback callback, bool folder)
 {
     auto operation = std::make_unique<FileOperation>(loop, -1, FileOperation::Kind::Remove, nullptr);
 
@@ -418,7 +418,7 @@ void kagune::fs::remove(kagune::Loop &loop, std::string path, DoneCallback callb
 /**
  * Rename a file
  */
-void kagune::fs::rename(kagune::Loop &loop, std::string from, std::string to, DoneCallback callback)
+void tsunagi::fs::rename(tsunagi::Loop &loop, std::string from, std::string to, DoneCallback callback)
 {
     auto operation = std::make_unique<FileOperation>(loop, -1, FileOperation::Kind::Rename, nullptr);
 
@@ -431,7 +431,7 @@ void kagune::fs::rename(kagune::Loop &loop, std::string from, std::string to, Do
 /**
  * Create a folder
  */
-void kagune::fs::make_directory(kagune::Loop &loop, std::string path, DoneCallback callback, unsigned permissions)
+void tsunagi::fs::make_directory(tsunagi::Loop &loop, std::string path, DoneCallback callback, unsigned permissions)
 {
     auto operation = std::make_unique<FileOperation>(loop, -1, FileOperation::Kind::Folder, nullptr);
 
@@ -444,7 +444,7 @@ void kagune::fs::make_directory(kagune::Loop &loop, std::string path, DoneCallba
 /**
  * Get the size of a file
  */
-void kagune::fs::status(kagune::Loop &loop, std::string path, StatusCallback callback)
+void tsunagi::fs::status(tsunagi::Loop &loop, std::string path, StatusCallback callback)
 {
     auto operation = std::make_unique<FileOperation>(loop, -1, FileOperation::Kind::Status, nullptr);
 

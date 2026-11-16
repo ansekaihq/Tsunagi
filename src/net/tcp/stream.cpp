@@ -1,6 +1,6 @@
-#include "kagune/net/tcp/stream.hpp"
+#include "tsunagi/net/tcp/stream.hpp"
 
-#include "kagune/core/callback_operation.hpp"
+#include "tsunagi/core/callback_operation.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -13,16 +13,16 @@
 /**
  * Usings
  */
-using Socket = kagune::net::Socket;
-using Stream = kagune::net::tcp::Stream;
-using Operation = kagune::detail::Operation;
-using RecvOperation = kagune::net::tcp::detail::RecvOperation;
-using RecvCallback = kagune::net::tcp::RecvCallback;
-using RecvResult = kagune::net::tcp::RecvResult;
-using WriteCallback = kagune::net::tcp::WriteCallback;
-using CallbackRecv = kagune::detail::CallbackOperation<RecvOperation, RecvResult>;
+using Socket = tsunagi::net::Socket;
+using Stream = tsunagi::net::tcp::Stream;
+using Operation = tsunagi::detail::Operation;
+using RecvOperation = tsunagi::net::tcp::detail::RecvOperation;
+using RecvCallback = tsunagi::net::tcp::RecvCallback;
+using RecvResult = tsunagi::net::tcp::RecvResult;
+using WriteCallback = tsunagi::net::tcp::WriteCallback;
+using CallbackRecv = tsunagi::detail::CallbackOperation<RecvOperation, RecvResult>;
 
-Stream::Stream(kagune::Loop &loop, int fd, bool fixed) : loop_(&loop), fixed_(fixed)
+Stream::Stream(tsunagi::Loop &loop, int fd, bool fixed) : loop_(&loop), fixed_(fixed)
 {
     set_fd(fd);
 }
@@ -35,7 +35,7 @@ Stream::~Stream()
 /**
  * Call the callback for received data
  */
-void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
+void Stream::on_recv(RecvCallback callback, tsunagi::RecvMode mode)
 {
     if (fd() == kInvalidFd)
     {
@@ -54,18 +54,18 @@ void Stream::on_recv(RecvCallback callback, kagune::RecvMode mode)
 /**
  * Write the whole data
  */
-void Stream::write(std::string_view data, WriteCallback callback, kagune::WriteMode mode)
+void Stream::write(std::string_view data, WriteCallback callback, tsunagi::WriteMode mode)
 {
-    write_operation("write").write(data, kagune::Buffer(), std::move(callback), mode);
+    write_operation("write").write(data, tsunagi::Buffer(), std::move(callback), mode);
 }
 
-void Stream::write(kagune::Buffer buffer, WriteCallback callback, kagune::WriteMode mode)
+void Stream::write(tsunagi::Buffer buffer, WriteCallback callback, tsunagi::WriteMode mode)
 {
     std::string_view data = buffer.data();
     write_operation("write").write(data, std::move(buffer), std::move(callback), mode);
 }
 
-void Stream::write(kagune::WriteBuffer buffer, WriteCallback callback, kagune::WriteMode mode)
+void Stream::write(tsunagi::WriteBuffer buffer, WriteCallback callback, tsunagi::WriteMode mode)
 {
     write_operation("write").write(std::move(buffer), std::move(callback), mode);
 }
@@ -110,7 +110,7 @@ void Stream::shutdown(WriteCallback callback)
 /**
  * Get the operation of writes
  */
-kagune::net::tcp::detail::WriteOperation &Stream::write_operation(const char *name)
+tsunagi::net::tcp::detail::WriteOperation &Stream::write_operation(const char *name)
 {
     if (fd() == kInvalidFd)
     {
@@ -143,7 +143,7 @@ void Stream::set_write_limits(std::size_t high, std::size_t low)
     write_operation("set_write_limits").budget().set_limits(high, low);
 }
 
-void Stream::on_drain(kagune::DrainCallback callback)
+void Stream::on_drain(tsunagi::DrainCallback callback)
 {
     write_operation("on_drain").budget().on_drain(std::move(callback));
 }
@@ -168,15 +168,15 @@ void Stream::close()
 /**
  * Get Protocol of this socket
  */
-kagune::Protocol Stream::proto()
+tsunagi::Protocol Stream::proto()
 {
-    return kagune::Protocol::Tcp;
+    return tsunagi::Protocol::Tcp;
 }
 
 /**
  * Get the loop of this stream
  */
-kagune::Loop *Stream::loop() const
+tsunagi::Loop *Stream::loop() const
 {
     return loop_;
 }

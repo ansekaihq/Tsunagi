@@ -1,4 +1,4 @@
-#include "kagune/net/tcp/recv_operation.hpp"
+#include "tsunagi/net/tcp/recv_operation.hpp"
 
 #include <cerrno>
 #include <utility>
@@ -6,9 +6,9 @@
 /**
  * Usings
  */
-using RecvOperation = kagune::net::tcp::detail::RecvOperation;
+using RecvOperation = tsunagi::net::tcp::detail::RecvOperation;
 
-RecvOperation::RecvOperation(kagune::Loop &loop, int fd, bool fixed, kagune::RecvMode mode)
+RecvOperation::RecvOperation(tsunagi::Loop &loop, int fd, bool fixed, tsunagi::RecvMode mode)
     : BufferOperation(loop, fd, fixed), mode_(mode)
 {
 }
@@ -20,7 +20,7 @@ void RecvOperation::prepare(io_uring_sqe *sqe)
 {
     auto &buffers = loop().buffers();
 
-    if (mode_ == kagune::RecvMode::Multishot)
+    if (mode_ == tsunagi::RecvMode::Multishot)
     {
         io_uring_prep_recv_multishot(sqe, fd(), nullptr, 0, 0);
     }
@@ -52,14 +52,14 @@ void RecvOperation::finish(int res, uint32_t flags)
         return;
     }
 
-    kagune::Buffer buffer;
+    tsunagi::Buffer buffer;
     if (flags & IORING_CQE_F_BUFFER)
     {
         buffer = buffers.take(static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT), res, flags);
     }
 
     // Kernel can end a multi shot recv at any time, keep receiving if the connection is still open
-    if (!armed() && mode_ == kagune::RecvMode::Multishot && res > 0)
+    if (!armed() && mode_ == tsunagi::RecvMode::Multishot && res > 0)
     {
         arm();
     }

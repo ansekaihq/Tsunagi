@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -13,16 +13,16 @@
 #include <utility>
 #include <vector>
 
-using kagune::Buffer;
-using kagune::BufferMode;
-using kagune::HugePageMode;
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::net::tcp::RecvResult;
-using kagune::net::tcp::Stream;
-using kagune::test::random_bytes;
-using kagune::test::socket_pair;
-using kagune::test::write_all;
+using tsunagi::Buffer;
+using tsunagi::BufferMode;
+using tsunagi::HugePageMode;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::net::tcp::RecvResult;
+using tsunagi::net::tcp::Stream;
+using tsunagi::test::random_bytes;
+using tsunagi::test::socket_pair;
+using tsunagi::test::write_all;
 
 namespace
 {
@@ -66,7 +66,7 @@ namespace
 
         stream.on_recv([&](RecvResult chunk)
         {
-            KAGUNE_CHECK(chunk.has_value());
+            TSUNAGI_CHECK(chunk.has_value());
 
             if (!chunk->empty())
             {
@@ -80,16 +80,16 @@ namespace
     }
 } // namespace
 
-KAGUNE_TEST(empty_buffer_has_no_data)
+TSUNAGI_TEST(empty_buffer_has_no_data)
 {
     Buffer buffer;
 
-    KAGUNE_CHECK(buffer.empty());
-    KAGUNE_CHECK(buffer.size() == 0);
-    KAGUNE_CHECK(buffer.data().empty());
+    TSUNAGI_CHECK(buffer.empty());
+    TSUNAGI_CHECK(buffer.size() == 0);
+    TSUNAGI_CHECK(buffer.data().empty());
 }
 
-KAGUNE_TEST(buffer_goes_back_once)
+TSUNAGI_TEST(buffer_goes_back_once)
 {
     Loop loop({.entries = 64, .buffer_count = 4, .buffer_size = 2048});
     auto pair = socket_pair();
@@ -100,30 +100,30 @@ KAGUNE_TEST(buffer_goes_back_once)
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
         kept = std::move(*chunk);
         stream.close();
     });
 
     loop.run();
 
-    KAGUNE_CHECK(kept.data() == "abc");
-    KAGUNE_CHECK(loop.buffers().available() == 3);
+    TSUNAGI_CHECK(kept.data() == "abc");
+    TSUNAGI_CHECK(loop.buffers().available() == 3);
 
     Buffer moved = std::move(kept);
 
-    KAGUNE_CHECK(moved.data() == "abc");
-    KAGUNE_CHECK(kept.empty());
-    KAGUNE_CHECK(loop.buffers().available() == 3);
+    TSUNAGI_CHECK(moved.data() == "abc");
+    TSUNAGI_CHECK(kept.empty());
+    TSUNAGI_CHECK(loop.buffers().available() == 3);
 
     moved = Buffer();
 
-    KAGUNE_CHECK(loop.buffers().available() == 4);
+    TSUNAGI_CHECK(loop.buffers().available() == 4);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(mutable_data_changes_the_bytes)
+TSUNAGI_TEST(mutable_data_changes_the_bytes)
 {
     Loop loop({.entries = 64, .buffer_count = 4, .buffer_size = 2048});
     auto pair = socket_pair();
@@ -133,11 +133,11 @@ KAGUNE_TEST(mutable_data_changes_the_bytes)
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
 
         chunk->mutable_data()[1] = 'X';
 
-        KAGUNE_CHECK(chunk->data() == "aXc");
+        TSUNAGI_CHECK(chunk->data() == "aXc");
 
         stream.close();
     });
@@ -147,7 +147,7 @@ KAGUNE_TEST(mutable_data_changes_the_bytes)
     ::close(pair.client);
 }
 
-KAGUNE_TEST(incremental_buffers_share_memory)
+TSUNAGI_TEST(incremental_buffers_share_memory)
 {
     Loop loop({.entries = 64, .buffer_count = 4, .buffer_size = 4096, .buffer_mode = BufferMode::Incremental});
     auto pair = socket_pair();
@@ -159,7 +159,7 @@ KAGUNE_TEST(incremental_buffers_share_memory)
     // Hold small pieces of one buffer, its memory can't be given back yet
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
 
         if (chunk->empty())
         {
@@ -200,36 +200,36 @@ KAGUNE_TEST(incremental_buffers_share_memory)
 
     held.clear();
 
-    KAGUNE_CHECK(result == data);
-    KAGUNE_CHECK(loop.buffers().available() == 4);
+    TSUNAGI_CHECK(result == data);
+    TSUNAGI_CHECK(loop.buffers().available() == 4);
 }
 
-KAGUNE_TEST(off_mode_uses_normal_pages)
+TSUNAGI_TEST(off_mode_uses_normal_pages)
 {
-    KAGUNE_CHECK(page_size_of(HugePageMode::Off) == 4);
+    TSUNAGI_CHECK(page_size_of(HugePageMode::Off) == 4);
 }
 
-KAGUNE_TEST(hugetlb_mode_uses_huge_pages)
+TSUNAGI_TEST(hugetlb_mode_uses_huge_pages)
 {
     try
     {
-        KAGUNE_CHECK(page_size_of(HugePageMode::Hugetlb) == 2048);
+        TSUNAGI_CHECK(page_size_of(HugePageMode::Hugetlb) == 2048);
     }
     catch (const std::system_error &error)
     {
-        KAGUNE_CHECK(error.code().value() == ENOMEM);
-        kagune::test::skip("huge page pool is empty");
+        TSUNAGI_CHECK(error.code().value() == ENOMEM);
+        tsunagi::test::skip("huge page pool is empty");
     }
 }
 
-KAGUNE_TEST(auto_mode_never_fails_for_an_empty_pool)
+TSUNAGI_TEST(auto_mode_never_fails_for_an_empty_pool)
 {
     long page_size = page_size_of(HugePageMode::Auto);
 
-    KAGUNE_CHECK(page_size == 4 || page_size == 2048);
+    TSUNAGI_CHECK(page_size == 4 || page_size == 2048);
 }
 
-KAGUNE_TEST(hugetlb_mode_fails_above_the_pool)
+TSUNAGI_TEST(hugetlb_mode_fails_above_the_pool)
 {
     // 32768 x 64 KB is 1024 huge pages, this pool would be 2 GB
     LoopOptions options{.entries = 64, .buffer_count = 32768, .buffer_size = 65536, .huge_page_mode = HugePageMode::Hugetlb};
@@ -237,21 +237,21 @@ KAGUNE_TEST(hugetlb_mode_fails_above_the_pool)
     try
     {
         Loop loop(options);
-        kagune::test::skip("huge page pool is bigger than the request");
+        tsunagi::test::skip("huge page pool is bigger than the request");
     }
     catch (const std::system_error &error)
     {
-        KAGUNE_CHECK(error.code().value() == ENOMEM);
+        TSUNAGI_CHECK(error.code().value() == ENOMEM);
     }
 
     options.huge_page_mode = HugePageMode::Auto;
 
     Loop loop(options);
 
-    KAGUNE_CHECK(!loop.buffers().huge_pages());
+    TSUNAGI_CHECK(!loop.buffers().huge_pages());
 }
 
-KAGUNE_TEST(bad_buffer_count_throws)
+TSUNAGI_TEST(bad_buffer_count_throws)
 {
     bool thrown = false;
 
@@ -264,5 +264,5 @@ KAGUNE_TEST(bad_buffer_count_throws)
         thrown = true;
     }
 
-    KAGUNE_CHECK(thrown);
+    TSUNAGI_CHECK(thrown);
 }

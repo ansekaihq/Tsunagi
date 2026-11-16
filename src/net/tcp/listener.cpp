@@ -1,6 +1,6 @@
-#include "kagune/net/tcp/listener.hpp"
+#include "tsunagi/net/tcp/listener.hpp"
 
-#include "kagune/core/callback_operation.hpp"
+#include "tsunagi/core/callback_operation.hpp"
 
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -13,31 +13,31 @@
 /**
  * Usings
  */
-using Socket = kagune::net::Socket;
-using Listener = kagune::net::tcp::Listener;
-using Operation = kagune::detail::Operation;
-using AcceptOperation = kagune::net::tcp::detail::AcceptOperation;
-using AcceptCallback = kagune::net::tcp::AcceptCallback;
-using AcceptResult = kagune::net::tcp::AcceptResult;
-using CallbackAccept = kagune::detail::CallbackOperation<AcceptOperation, AcceptResult>;
+using Socket = tsunagi::net::Socket;
+using Listener = tsunagi::net::tcp::Listener;
+using Operation = tsunagi::detail::Operation;
+using AcceptOperation = tsunagi::net::tcp::detail::AcceptOperation;
+using AcceptCallback = tsunagi::net::tcp::AcceptCallback;
+using AcceptResult = tsunagi::net::tcp::AcceptResult;
+using CallbackAccept = tsunagi::detail::CallbackOperation<AcceptOperation, AcceptResult>;
 
 /**
  * Listen an port
  */
-Listener Listener::listen(kagune::Loop &loop, uint16_t port, const kagune::ListenOptions &options)
+Listener Listener::listen(tsunagi::Loop &loop, uint16_t port, const tsunagi::ListenOptions &options)
 {
-    return open(loop, kagune::net::Address::any(options.ip_mode, port), options);
+    return open(loop, tsunagi::net::Address::any(options.ip_mode, port), options);
 }
 
-Listener Listener::listen(kagune::Loop &loop, std::string_view ip, uint16_t port, const kagune::ListenOptions &options)
+Listener Listener::listen(tsunagi::Loop &loop, std::string_view ip, uint16_t port, const tsunagi::ListenOptions &options)
 {
-    return open(loop, kagune::net::Address(ip, port), options);
+    return open(loop, tsunagi::net::Address(ip, port), options);
 }
 
 /**
  * Create the socket
  */
-Listener Listener::open(kagune::Loop &loop, const kagune::net::Address &address, const kagune::ListenOptions &options)
+Listener Listener::open(tsunagi::Loop &loop, const tsunagi::net::Address &address, const tsunagi::ListenOptions &options)
 {
     auto set_option = [](int fd, int level, int name, int value)
     {
@@ -60,7 +60,7 @@ Listener Listener::open(kagune::Loop &loop, const kagune::net::Address &address,
 
     if (address.v6())
     {
-        set_option(listener.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode != kagune::IpMode::Dual);
+        set_option(listener.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode != tsunagi::IpMode::Dual);
     }
 
     // Allow restarting on a port that is still in TIME_WAIT
@@ -69,7 +69,7 @@ Listener Listener::open(kagune::Loop &loop, const kagune::net::Address &address,
     // Accepted streams get these from the listener
     set_option(listener.fd(), IPPROTO_TCP, TCP_NODELAY, 1);
 
-    if (options.keep_alive_mode == kagune::KeepAliveMode::On)
+    if (options.keep_alive_mode == tsunagi::KeepAliveMode::On)
     {
         set_option(listener.fd(), SOL_SOCKET, SO_KEEPALIVE, 1);
         set_option(listener.fd(), IPPROTO_TCP, TCP_KEEPIDLE, options.keep_alive_idle);
@@ -77,7 +77,7 @@ Listener Listener::open(kagune::Loop &loop, const kagune::net::Address &address,
         set_option(listener.fd(), IPPROTO_TCP, TCP_KEEPCNT, options.keep_alive_count);
     }
 
-    if (options.port_mode == kagune::PortMode::Shared)
+    if (options.port_mode == tsunagi::PortMode::Shared)
     {
         set_option(listener.fd(), SOL_SOCKET, SO_REUSEPORT, 1);
     }
@@ -131,15 +131,15 @@ void Listener::close()
 /**
  * Get Protocol of this socket
  */
-kagune::Protocol Listener::proto()
+tsunagi::Protocol Listener::proto()
 {
-    return kagune::Protocol::Tcp;
+    return tsunagi::Protocol::Tcp;
 }
 
 /**
  * Get accept mode of this listener
  */
-kagune::AcceptMode Listener::mode() const
+tsunagi::AcceptMode Listener::mode() const
 {
     return mode_;
 }

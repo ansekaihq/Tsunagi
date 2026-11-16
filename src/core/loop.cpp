@@ -1,6 +1,6 @@
-#include "kagune/core/loop.hpp"
+#include "tsunagi/core/loop.hpp"
 
-#include "kagune/core/buffer_ring.hpp"
+#include "tsunagi/core/buffer_ring.hpp"
 
 #include <sched.h>
 #include <sys/eventfd.h>
@@ -15,8 +15,8 @@
 /**
  * Usings
  */
-using Loop = kagune::Loop;
-using Completion = kagune::detail::Completion;
+using Loop = tsunagi::Loop;
+using Completion = tsunagi::detail::Completion;
 
 /**
  * Constants
@@ -242,7 +242,7 @@ bool Loop::has_work() const
 /**
  * Get the options
  */
-const kagune::LoopOptions &Loop::options() const
+const tsunagi::LoopOptions &Loop::options() const
 {
     return options_;
 }
@@ -250,7 +250,7 @@ const kagune::LoopOptions &Loop::options() const
 /**
  * Get the provided buffers
  */
-kagune::detail::BufferRing &Loop::buffers()
+tsunagi::detail::BufferRing &Loop::buffers()
 {
     return *buffers_;
 }
@@ -258,7 +258,7 @@ kagune::detail::BufferRing &Loop::buffers()
 /**
  * Get memory for outgoing data
  */
-std::optional<kagune::WriteBuffer> Loop::allocate(std::size_t size)
+std::optional<tsunagi::WriteBuffer> Loop::allocate(std::size_t size)
 {
     return write_pool_->allocate(size);
 }
@@ -266,7 +266,7 @@ std::optional<kagune::WriteBuffer> Loop::allocate(std::size_t size)
 /**
  * Get the counters of allocate
  */
-const kagune::WriteStats &Loop::write_stats() const
+const tsunagi::WriteStats &Loop::write_stats() const
 {
     return write_pool_->stats();
 }

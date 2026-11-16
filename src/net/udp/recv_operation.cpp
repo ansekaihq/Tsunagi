@@ -1,4 +1,4 @@
-#include "kagune/net/udp/recv_operation.hpp"
+#include "tsunagi/net/udp/recv_operation.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -8,16 +8,16 @@
 /**
  * Usings
  */
-using Datagram = kagune::net::udp::Datagram;
-using RecvOperation = kagune::net::udp::detail::RecvOperation;
+using Datagram = tsunagi::net::udp::Datagram;
+using RecvOperation = tsunagi::net::udp::detail::RecvOperation;
 
-RecvOperation::RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode)
+RecvOperation::RecvOperation(tsunagi::Loop &loop, int fd, tsunagi::RecvMode mode)
     : BufferOperation(loop, fd), mode_(mode), msg_{}, from_{}
 {
     msg_.msg_namelen = sizeof(from_);
 
     // Multi shot writes the address to the buffer, it only needs the size
-    if (mode_ == kagune::RecvMode::Single)
+    if (mode_ == tsunagi::RecvMode::Single)
     {
         msg_.msg_name = &from_;
     }
@@ -28,7 +28,7 @@ RecvOperation::RecvOperation(kagune::Loop &loop, int fd, kagune::RecvMode mode)
  */
 void RecvOperation::prepare(io_uring_sqe *sqe)
 {
-    if (mode_ == kagune::RecvMode::Multishot)
+    if (mode_ == tsunagi::RecvMode::Multishot)
     {
         io_uring_prep_recvmsg_multishot(sqe, fd(), &msg_, 0);
     }
@@ -59,10 +59,10 @@ void RecvOperation::finish(int res, uint32_t flags)
     }
 
     auto id = static_cast<uint16_t>(flags >> IORING_CQE_BUFFER_SHIFT);
-    Datagram datagram = mode_ == kagune::RecvMode::Multishot ? decode_multishot(res, id, flags) : decode_single(res, id, flags);
+    Datagram datagram = mode_ == tsunagi::RecvMode::Multishot ? decode_multishot(res, id, flags) : decode_single(res, id, flags);
 
     // Kernel can end a multi shot recv at any time
-    if (!armed() && mode_ == kagune::RecvMode::Multishot)
+    if (!armed() && mode_ == tsunagi::RecvMode::Multishot)
     {
         arm();
     }
@@ -85,7 +85,7 @@ Datagram RecvOperation::decode_multishot(int res, uint16_t id, uint32_t flags)
     std::memcpy(&from, io_uring_recvmsg_name(out), std::min<std::size_t>(out->namelen, sizeof(from)));
 
     return {buffers.take(id, res, flags, payload - memory, io_uring_recvmsg_payload_length(out, res, &msg_)),
-            kagune::net::Address(reinterpret_cast<const sockaddr *>(&from), sizeof(from)),
+            tsunagi::net::Address(reinterpret_cast<const sockaddr *>(&from), sizeof(from)),
             (out->flags & MSG_TRUNC) != 0};
 }
 
@@ -95,6 +95,6 @@ Datagram RecvOperation::decode_multishot(int res, uint16_t id, uint32_t flags)
 Datagram RecvOperation::decode_single(int res, uint16_t id, uint32_t flags)
 {
     return {loop().buffers().take(id, res, flags),
-            kagune::net::Address(reinterpret_cast<const sockaddr *>(&from_), sizeof(from_)),
+            tsunagi::net::Address(reinterpret_cast<const sockaddr *>(&from_), sizeof(from_)),
             (msg_.msg_flags & MSG_TRUNC) != 0};
 }

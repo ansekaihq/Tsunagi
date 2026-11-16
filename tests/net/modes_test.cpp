@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/loop.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
@@ -17,30 +17,30 @@
 #include <utility>
 #include <vector>
 
-using kagune::AcceptMode;
-using kagune::Buffer;
-using kagune::BufferMode;
-using kagune::FileMode;
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::NapiMode;
-using kagune::RecvMode;
-using kagune::SubmitMode;
-using kagune::WriteMode;
-using kagune::net::Address;
-using kagune::net::tcp::AcceptCallback;
-using kagune::net::tcp::AcceptResult;
-using kagune::net::tcp::Listener;
-using kagune::net::tcp::RecvResult;
-using kagune::net::tcp::Stream;
-using kagune::net::tcp::WriteResult;
-using kagune::net::udp::UdpSocket;
-using kagune::test::connect_to;
-using kagune::test::open_loop;
-using kagune::test::port_of;
-using kagune::test::random_bytes;
-using kagune::test::read_all;
-using kagune::test::write_all;
+using tsunagi::AcceptMode;
+using tsunagi::Buffer;
+using tsunagi::BufferMode;
+using tsunagi::FileMode;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::NapiMode;
+using tsunagi::RecvMode;
+using tsunagi::SubmitMode;
+using tsunagi::WriteMode;
+using tsunagi::net::Address;
+using tsunagi::net::tcp::AcceptCallback;
+using tsunagi::net::tcp::AcceptResult;
+using tsunagi::net::tcp::Listener;
+using tsunagi::net::tcp::RecvResult;
+using tsunagi::net::tcp::Stream;
+using tsunagi::net::tcp::WriteResult;
+using tsunagi::net::udp::UdpSocket;
+using tsunagi::test::connect_to;
+using tsunagi::test::open_loop;
+using tsunagi::test::port_of;
+using tsunagi::test::random_bytes;
+using tsunagi::test::read_all;
+using tsunagi::test::write_all;
 
 namespace
 {
@@ -68,14 +68,14 @@ namespace
 
         listener.on_accept([&](AcceptResult accepted)
         {
-            KAGUNE_CHECK(accepted.has_value());
+            TSUNAGI_CHECK(accepted.has_value());
 
             stream.emplace(std::move(*accepted));
             listener.close();
 
             stream->on_recv([&](RecvResult chunk)
             {
-                KAGUNE_CHECK(chunk.has_value());
+                TSUNAGI_CHECK(chunk.has_value());
 
                 if (chunk->empty())
                 {
@@ -93,7 +93,7 @@ namespace
 
                 stream->write(std::move(*chunk), [&](WriteResult count)
                 {
-                    KAGUNE_CHECK(count.has_value());
+                    TSUNAGI_CHECK(count.has_value());
                     written += *count;
 
                     if (finished && written == received)
@@ -108,8 +108,8 @@ namespace
         writer.join();
         reader.join();
 
-        KAGUNE_CHECK(result == data);
-        KAGUNE_CHECK(loop.buffers().available() == options.buffer_count);
+        TSUNAGI_CHECK(result == data);
+        TSUNAGI_CHECK(loop.buffers().available() == options.buffer_count);
 
         ::close(client);
     }
@@ -131,14 +131,14 @@ namespace
 
             listener.on_accept([&](AcceptResult accepted)
             {
-                KAGUNE_CHECK(accepted.has_value());
+                TSUNAGI_CHECK(accepted.has_value());
 
                 streams.push_back(std::make_unique<Stream>(std::move(*accepted)));
                 std::size_t index = streams.size() - 1;
 
                 streams[index]->on_recv([&, index](RecvResult chunk)
                 {
-                    KAGUNE_CHECK(chunk.has_value());
+                    TSUNAGI_CHECK(chunk.has_value());
 
                     if (chunk->empty())
                     {
@@ -162,23 +162,23 @@ namespace
 
             for (const auto &stream : streams)
             {
-                KAGUNE_CHECK(stream == nullptr);
+                TSUNAGI_CHECK(stream == nullptr);
             }
 
-            KAGUNE_CHECK(loop.buffers().available() == options.buffer_count);
+            TSUNAGI_CHECK(loop.buffers().available() == options.buffer_count);
         }
 
         {
             auto owner = open_loop(options);
         Loop &loop = *owner;
-            auto listener = Listener::listen(loop, 0, {.accept_mode = kagune::AcceptMode::Single});
+            auto listener = Listener::listen(loop, 0, {.accept_mode = tsunagi::AcceptMode::Single});
             int first = connect_to(port_of(listener.fd()));
             int second = connect_to(port_of(listener.fd()));
             std::vector<Stream> streams;
 
             AcceptCallback callback = [&](AcceptResult accepted)
             {
-                KAGUNE_CHECK(accepted.has_value());
+                TSUNAGI_CHECK(accepted.has_value());
                 streams.push_back(std::move(*accepted));
 
                 if (streams.size() == 1)
@@ -190,7 +190,7 @@ namespace
             listener.on_accept(callback);
             loop.run();
 
-            KAGUNE_CHECK(streams.size() == 2);
+            TSUNAGI_CHECK(streams.size() == 2);
 
             std::string blob = random_bytes(1 << 24);
             int cancelled = 0;
@@ -203,7 +203,7 @@ namespace
             streams.clear();
             loop.run();
 
-            KAGUNE_CHECK(cancelled == 1);
+            TSUNAGI_CHECK(cancelled == 1);
 
             ::close(first);
             ::close(second);
@@ -224,14 +224,14 @@ namespace
 
         listener.on_accept([&](AcceptResult accepted)
         {
-            KAGUNE_CHECK(accepted.has_value());
+            TSUNAGI_CHECK(accepted.has_value());
 
             stream.emplace(std::move(*accepted));
             listener.close();
 
             stream->on_recv([&](RecvResult chunk)
             {
-                KAGUNE_CHECK(chunk.has_value());
+                TSUNAGI_CHECK(chunk.has_value());
 
                 if (chunk->empty())
                 {
@@ -278,8 +278,8 @@ namespace
 
         held.clear();
 
-        KAGUNE_CHECK(result == data);
-        KAGUNE_CHECK(loop.buffers().available() == options.buffer_count);
+        TSUNAGI_CHECK(result == data);
+        TSUNAGI_CHECK(loop.buffers().available() == options.buffer_count);
     }
 
     // Multi shot can't run on incremental buffers, so they use single recvs
@@ -296,9 +296,9 @@ namespace
         std::vector<std::string> received;
         int finished = 0;
 
-        kagune::net::udp::RecvCallback callback = [&](kagune::net::udp::RecvResult packet)
+        tsunagi::net::udp::RecvCallback callback = [&](tsunagi::net::udp::RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
             received.emplace_back(packet->data.data());
 
             if (received.size() == 200)
@@ -317,24 +317,24 @@ namespace
         {
             sent.push_back("packet" + std::to_string(index));
 
-            sender.send_to(sent.back(), to, [&](kagune::net::udp::SendResult result)
+            sender.send_to(sent.back(), to, [&](tsunagi::net::udp::SendResult result)
             {
-                KAGUNE_CHECK(result.has_value());
+                TSUNAGI_CHECK(result.has_value());
                 finished++;
             }, index % 2 ? WriteMode::Zctx : WriteMode::Normal);
         }
 
         loop.run();
 
-        KAGUNE_CHECK(finished == 200);
-        KAGUNE_CHECK(received.size() == 200);
+        TSUNAGI_CHECK(finished == 200);
+        TSUNAGI_CHECK(received.size() == 200);
 
         for (int index = 0; index < 200; index++)
         {
-            KAGUNE_CHECK(received[index] == sent[index]);
+            TSUNAGI_CHECK(received[index] == sent[index]);
         }
 
-        KAGUNE_CHECK(loop.buffers().available() == options.buffer_count);
+        TSUNAGI_CHECK(loop.buffers().available() == options.buffer_count);
     }
 
     // Everything goes out in order, with the end of the writes after it
@@ -344,16 +344,16 @@ namespace
         Loop &loop = *owner;
         auto listener = Listener::listen(loop, 0);
         int client = connect_to(port_of(listener.fd()));
-        kagune::Timer timer(loop);
+        tsunagi::Timer timer(loop);
         std::string data = random_bytes(2 << 20, 12);
         std::string head = "head";
         std::string result;
         std::optional<Stream> stream;
-        char path[32] = "/tmp/kagune_test_XXXXXX";
+        char path[32] = "/tmp/tsunagi_test_XXXXXX";
         int file = ::mkstemp(path);
         int ticks = 0;
 
-        KAGUNE_CHECK(file >= 0);
+        TSUNAGI_CHECK(file >= 0);
         write_all(file, data);
 
         timer.every(std::chrono::milliseconds(1), [&]
@@ -363,7 +363,7 @@ namespace
 
         listener.on_accept([&](AcceptResult accepted)
         {
-            KAGUNE_CHECK(accepted.has_value());
+            TSUNAGI_CHECK(accepted.has_value());
 
             stream.emplace(std::move(*accepted));
             listener.close();
@@ -372,7 +372,7 @@ namespace
             stream->send_file(file, 0, data.size());
             stream->shutdown([&](WriteResult status)
             {
-                KAGUNE_CHECK(status.has_value());
+                TSUNAGI_CHECK(status.has_value());
 
                 stream->close();
                 timer.stop();
@@ -384,7 +384,7 @@ namespace
         loop.run();
         reader.join();
 
-        KAGUNE_CHECK(result == head + data);
+        TSUNAGI_CHECK(result == head + data);
 
         ::close(client);
         ::close(file);
@@ -405,7 +405,7 @@ namespace
     }
 } // namespace
 
-KAGUNE_TEST(every_mode_combination_works)
+TSUNAGI_TEST(every_mode_combination_works)
 {
     for (FileMode file_mode : {FileMode::Normal, FileMode::Fixed})
     {

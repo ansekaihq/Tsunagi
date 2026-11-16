@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 
 #include <algorithm>
 #include <format>
@@ -10,10 +10,10 @@
 #include <unordered_map>
 #include <vector>
 
-using kagune::net::tcp::AcceptResult;
-using kagune::net::tcp::Listener;
-using kagune::net::tcp::RecvResult;
-using kagune::net::tcp::Stream;
+using tsunagi::net::tcp::AcceptResult;
+using tsunagi::net::tcp::Listener;
+using tsunagi::net::tcp::RecvResult;
+using tsunagi::net::tcp::Stream;
 
 /**
  * Constants
@@ -47,15 +47,15 @@ std::string make_response(unsigned id)
 void worker(unsigned id)
 {
     // Every worker stays on its own CPU, responses live in the worker so the write pool would only waste memory
-    kagune::Loop loop({.entries = kEntries,
+    tsunagi::Loop loop({.entries = kEntries,
                        .write_small_count = 0,
                        .write_medium_count = 0,
                        .write_large_count = 0,
                        .cpu = static_cast<int>(id),
-                       .huge_page_mode = kagune::HugePageMode::Hugetlb});
+                       .huge_page_mode = tsunagi::HugePageMode::Hugetlb});
 
     // Shared port lets the kernel spread connections between the listeners of workers
-    auto listener = Listener::listen(loop, kPort, {.port_mode = kagune::PortMode::Shared});
+    auto listener = Listener::listen(loop, kPort, {.port_mode = tsunagi::PortMode::Shared});
 
     std::string response = make_response(id);
     std::unordered_map<int, Client> clients;
@@ -91,7 +91,7 @@ void worker(unsigned id)
                 // Zero copy costs more than it saves on a response this small
                 client.stream.write(response);
             }
-        }, kagune::RecvMode::Multishot); });
+        }, tsunagi::RecvMode::Multishot); });
 
     loop.run();
 }

@@ -1,14 +1,14 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 
 #include <iostream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 
-using kagune::net::tcp::AcceptResult;
-using kagune::net::tcp::Listener;
-using kagune::net::tcp::RecvResult;
-using kagune::net::tcp::Stream;
+using tsunagi::net::tcp::AcceptResult;
+using tsunagi::net::tcp::Listener;
+using tsunagi::net::tcp::RecvResult;
+using tsunagi::net::tcp::Stream;
 
 /**
  * Constants
@@ -34,7 +34,7 @@ struct Client
 int main()
 {
     // Responses are constants, so the write pool would only waste memory
-    kagune::Loop loop({.entries = kEntries,
+    tsunagi::Loop loop({.entries = kEntries,
                        .write_small_count = 0,
                        .write_medium_count = 0,
                        .write_large_count = 0,

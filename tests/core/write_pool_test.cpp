@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/loop.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
@@ -13,20 +13,20 @@
 #include <utility>
 #include <vector>
 
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::WriteBuffer;
-using kagune::WriteMode;
-using kagune::net::Address;
-using kagune::net::tcp::Stream;
-using kagune::net::tcp::WriteResult;
-using kagune::net::udp::RecvResult;
-using kagune::net::udp::UdpSocket;
-using kagune::test::open_loop;
-using kagune::test::port_of;
-using kagune::test::random_bytes;
-using kagune::test::read_all;
-using kagune::test::socket_pair;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::WriteBuffer;
+using tsunagi::WriteMode;
+using tsunagi::net::Address;
+using tsunagi::net::tcp::Stream;
+using tsunagi::net::tcp::WriteResult;
+using tsunagi::net::udp::RecvResult;
+using tsunagi::net::udp::UdpSocket;
+using tsunagi::test::open_loop;
+using tsunagi::test::port_of;
+using tsunagi::test::random_bytes;
+using tsunagi::test::read_all;
+using tsunagi::test::socket_pair;
 
 namespace
 {
@@ -48,54 +48,54 @@ namespace
                                           .registered_buffers = true};
 } // namespace
 
-KAGUNE_TEST(buffer_builds_data_like_a_string)
+TSUNAGI_TEST(buffer_builds_data_like_a_string)
 {
     Loop loop(kTinyPool);
 
     auto buffer = loop.allocate(100);
 
-    KAGUNE_CHECK(buffer.has_value());
-    KAGUNE_CHECK(buffer->pooled());
-    KAGUNE_CHECK(buffer->capacity() == kagune::kWriteSmallSize);
+    TSUNAGI_CHECK(buffer.has_value());
+    TSUNAGI_CHECK(buffer->pooled());
+    TSUNAGI_CHECK(buffer->capacity() == tsunagi::kWriteSmallSize);
 
-    KAGUNE_CHECK(buffer->append("hello "));
-    KAGUNE_CHECK(buffer->append("world"));
-    KAGUNE_CHECK(buffer->view() == "hello world");
+    TSUNAGI_CHECK(buffer->append("hello "));
+    TSUNAGI_CHECK(buffer->append("world"));
+    TSUNAGI_CHECK(buffer->view() == "hello world");
 
     buffer->data()[0] = 'H';
-    KAGUNE_CHECK(buffer->resize(5));
-    KAGUNE_CHECK(buffer->view() == "Hello");
+    TSUNAGI_CHECK(buffer->resize(5));
+    TSUNAGI_CHECK(buffer->view() == "Hello");
 
     buffer->clear();
-    KAGUNE_CHECK(buffer->size() == 0);
+    TSUNAGI_CHECK(buffer->size() == 0);
 }
 
-KAGUNE_TEST(append_refuses_what_does_not_fit)
+TSUNAGI_TEST(append_refuses_what_does_not_fit)
 {
     Loop loop(kTinyPool);
 
     auto buffer = loop.allocate(10);
-    std::string big(kagune::kWriteSmallSize + 1, 'x');
+    std::string big(tsunagi::kWriteSmallSize + 1, 'x');
 
-    KAGUNE_CHECK(!buffer->append(big));
-    KAGUNE_CHECK(!buffer->resize(big.size()));
-    KAGUNE_CHECK(buffer->size() == 0);
+    TSUNAGI_CHECK(!buffer->append(big));
+    TSUNAGI_CHECK(!buffer->resize(big.size()));
+    TSUNAGI_CHECK(buffer->size() == 0);
 }
 
-KAGUNE_TEST(size_picks_the_class)
+TSUNAGI_TEST(size_picks_the_class)
 {
     Loop loop(kTinyPool);
 
-    auto small = loop.allocate(kagune::kWriteSmallSize);
-    auto medium = loop.allocate(kagune::kWriteSmallSize + 1);
-    auto large = loop.allocate(kagune::kWriteMediumSize + 1);
+    auto small = loop.allocate(tsunagi::kWriteSmallSize);
+    auto medium = loop.allocate(tsunagi::kWriteSmallSize + 1);
+    auto large = loop.allocate(tsunagi::kWriteMediumSize + 1);
 
-    KAGUNE_CHECK(small->capacity() == kagune::kWriteSmallSize);
-    KAGUNE_CHECK(medium->capacity() == kagune::kWriteMediumSize);
-    KAGUNE_CHECK(large->capacity() == kagune::kWriteLargeSize);
+    TSUNAGI_CHECK(small->capacity() == tsunagi::kWriteSmallSize);
+    TSUNAGI_CHECK(medium->capacity() == tsunagi::kWriteMediumSize);
+    TSUNAGI_CHECK(large->capacity() == tsunagi::kWriteLargeSize);
 }
 
-KAGUNE_TEST(full_class_moves_to_a_bigger_one)
+TSUNAGI_TEST(full_class_moves_to_a_bigger_one)
 {
     Loop loop(kTinyPool);
 
@@ -103,11 +103,11 @@ KAGUNE_TEST(full_class_moves_to_a_bigger_one)
     auto second = loop.allocate(10);
     auto third = loop.allocate(10);
 
-    KAGUNE_CHECK(third->pooled());
-    KAGUNE_CHECK(third->capacity() == kagune::kWriteMediumSize);
+    TSUNAGI_CHECK(third->pooled());
+    TSUNAGI_CHECK(third->capacity() == tsunagi::kWriteMediumSize);
 }
 
-KAGUNE_TEST(released_slot_is_used_again)
+TSUNAGI_TEST(released_slot_is_used_again)
 {
     Loop loop(kTinyPool);
     std::vector<WriteBuffer> held;
@@ -117,17 +117,17 @@ KAGUNE_TEST(released_slot_is_used_again)
         held.push_back(*loop.allocate(10));
     }
 
-    KAGUNE_CHECK(loop.write_stats().pool_allocations == 4);
+    TSUNAGI_CHECK(loop.write_stats().pool_allocations == 4);
 
     held.clear();
 
     auto again = loop.allocate(10);
 
-    KAGUNE_CHECK(again->pooled());
-    KAGUNE_CHECK(loop.write_stats().overflow_allocations == 0);
+    TSUNAGI_CHECK(again->pooled());
+    TSUNAGI_CHECK(loop.write_stats().overflow_allocations == 0);
 }
 
-KAGUNE_TEST(full_pool_overflows_to_the_heap)
+TSUNAGI_TEST(full_pool_overflows_to_the_heap)
 {
     Loop loop(kTinyPool);
     std::vector<WriteBuffer> held;
@@ -139,30 +139,30 @@ KAGUNE_TEST(full_pool_overflows_to_the_heap)
 
     auto overflow = loop.allocate(5000);
 
-    KAGUNE_CHECK(overflow.has_value());
-    KAGUNE_CHECK(!overflow->pooled());
-    KAGUNE_CHECK(overflow->capacity() == 5000);
-    KAGUNE_CHECK(overflow->append("data"));
+    TSUNAGI_CHECK(overflow.has_value());
+    TSUNAGI_CHECK(!overflow->pooled());
+    TSUNAGI_CHECK(overflow->capacity() == 5000);
+    TSUNAGI_CHECK(overflow->append("data"));
 
-    KAGUNE_CHECK(loop.write_stats().overflow_allocations == 1);
-    KAGUNE_CHECK(loop.write_stats().overflow_bytes == 5000);
+    TSUNAGI_CHECK(loop.write_stats().overflow_allocations == 1);
+    TSUNAGI_CHECK(loop.write_stats().overflow_bytes == 5000);
 
     overflow.reset();
 
-    KAGUNE_CHECK(loop.write_stats().overflow_bytes == 0);
+    TSUNAGI_CHECK(loop.write_stats().overflow_bytes == 0);
 }
 
-KAGUNE_TEST(data_bigger_than_a_slot_uses_the_heap)
+TSUNAGI_TEST(data_bigger_than_a_slot_uses_the_heap)
 {
     Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .write_small_count = 1, .write_medium_count = 1, .write_large_count = 1});
 
     auto big = loop.allocate(2 << 20);
 
-    KAGUNE_CHECK(big.has_value());
-    KAGUNE_CHECK(!big->pooled());
+    TSUNAGI_CHECK(big.has_value());
+    TSUNAGI_CHECK(!big->pooled());
 }
 
-KAGUNE_TEST(overflow_limit_is_a_hard_limit)
+TSUNAGI_TEST(overflow_limit_is_a_hard_limit)
 {
     Loop loop(kTinyPool);
     std::vector<WriteBuffer> held;
@@ -175,16 +175,16 @@ KAGUNE_TEST(overflow_limit_is_a_hard_limit)
     auto first = loop.allocate(6000);
     auto second = loop.allocate(6000);
 
-    KAGUNE_CHECK(first.has_value());
-    KAGUNE_CHECK(!second.has_value());
-    KAGUNE_CHECK(loop.write_stats().failed_allocations == 1);
+    TSUNAGI_CHECK(first.has_value());
+    TSUNAGI_CHECK(!second.has_value());
+    TSUNAGI_CHECK(loop.write_stats().failed_allocations == 1);
 
     first.reset();
 
-    KAGUNE_CHECK(loop.allocate(6000).has_value());
+    TSUNAGI_CHECK(loop.allocate(6000).has_value());
 }
 
-KAGUNE_TEST(pool_can_be_turned_off)
+TSUNAGI_TEST(pool_can_be_turned_off)
 {
     Loop loop({.entries = 64,
                .buffer_count = 16,
@@ -196,11 +196,11 @@ KAGUNE_TEST(pool_can_be_turned_off)
 
     auto buffer = loop.allocate(100);
 
-    KAGUNE_CHECK(buffer.has_value() && !buffer->pooled());
-    KAGUNE_CHECK(!loop.allocate(2000).has_value());
+    TSUNAGI_CHECK(buffer.has_value() && !buffer->pooled());
+    TSUNAGI_CHECK(!loop.allocate(2000).has_value());
 }
 
-KAGUNE_TEST(moved_buffer_is_released_once)
+TSUNAGI_TEST(moved_buffer_is_released_once)
 {
     Loop loop(kTinyPool);
 
@@ -209,25 +209,25 @@ KAGUNE_TEST(moved_buffer_is_released_once)
 
     WriteBuffer moved = std::move(*buffer);
 
-    KAGUNE_CHECK(moved.view() == "abc");
-    KAGUNE_CHECK(buffer->size() == 0);
+    TSUNAGI_CHECK(moved.view() == "abc");
+    TSUNAGI_CHECK(buffer->size() == 0);
 
     buffer.reset();
 
-    KAGUNE_CHECK(moved.view() == "abc");
+    TSUNAGI_CHECK(moved.view() == "abc");
 
     moved = *loop.allocate(10);
     moved = WriteBuffer();
 
     for (int index = 0; index < 4; index++)
     {
-        KAGUNE_CHECK(loop.allocate(10).has_value());
+        TSUNAGI_CHECK(loop.allocate(10).has_value());
     }
 
-    KAGUNE_CHECK(loop.write_stats().overflow_allocations == 0);
+    TSUNAGI_CHECK(loop.write_stats().overflow_allocations == 0);
 }
 
-KAGUNE_TEST(pool_data_reaches_the_peer_in_every_mode)
+TSUNAGI_TEST(pool_data_reaches_the_peer_in_every_mode)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx, WriteMode::ZctxFixed, WriteMode::Coalesced})
     {
@@ -244,8 +244,8 @@ KAGUNE_TEST(pool_data_reaches_the_peer_in_every_mode)
             auto buffer = loop.allocate(4096);
             std::string data = random_bytes(4096, index);
 
-            KAGUNE_CHECK(buffer.has_value());
-            KAGUNE_CHECK(buffer->append(data));
+            TSUNAGI_CHECK(buffer.has_value());
+            TSUNAGI_CHECK(buffer->append(data));
 
             expected += data;
             stream.write(std::move(*buffer), {}, mode);
@@ -256,15 +256,15 @@ KAGUNE_TEST(pool_data_reaches_the_peer_in_every_mode)
         loop.run();
         reader.join();
 
-        KAGUNE_CHECK(result == expected);
-        KAGUNE_CHECK(stream.pending_bytes() == 0);
-        KAGUNE_CHECK(loop.allocate(4096)->pooled());
+        TSUNAGI_CHECK(result == expected);
+        TSUNAGI_CHECK(stream.pending_bytes() == 0);
+        TSUNAGI_CHECK(loop.allocate(4096)->pooled());
 
         ::close(pair.client);
     }
 }
 
-KAGUNE_TEST(slot_returns_after_the_write)
+TSUNAGI_TEST(slot_returns_after_the_write)
 {
     Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .write_small_count = 1, .write_medium_count = 0, .write_large_count = 0});
     auto pair = socket_pair();
@@ -277,16 +277,16 @@ KAGUNE_TEST(slot_returns_after_the_write)
     buffer.reset();
 
     // The kernel still has it, the only slot must not be given to someone else
-    KAGUNE_CHECK(!loop.allocate(10)->pooled());
+    TSUNAGI_CHECK(!loop.allocate(10)->pooled());
 
     loop.run();
 
-    KAGUNE_CHECK(loop.allocate(10)->pooled());
+    TSUNAGI_CHECK(loop.allocate(10)->pooled());
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(heap_buffer_can_be_sent)
+TSUNAGI_TEST(heap_buffer_can_be_sent)
 {
     auto owner = open_loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .write_small_count = 0, .write_medium_count = 0, .write_large_count = 0, .registered_buffers = true});
     Loop &loop = *owner;
@@ -296,7 +296,7 @@ KAGUNE_TEST(heap_buffer_can_be_sent)
     std::string result;
 
     auto buffer = loop.allocate(data.size());
-    KAGUNE_CHECK(buffer->append(data));
+    TSUNAGI_CHECK(buffer->append(data));
 
     // Heap memory is not registered, the mode falls back to the normal zero copy
     stream.write(std::move(*buffer), {}, WriteMode::ZctxFixed);
@@ -306,13 +306,13 @@ KAGUNE_TEST(heap_buffer_can_be_sent)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(result == data);
-    KAGUNE_CHECK(loop.write_stats().overflow_bytes == 0);
+    TSUNAGI_CHECK(result == data);
+    TSUNAGI_CHECK(loop.write_stats().overflow_bytes == 0);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(closed_stream_frees_its_buffers)
+TSUNAGI_TEST(closed_stream_frees_its_buffers)
 {
     Loop loop(kTinyPool);
     auto pair = socket_pair();
@@ -335,17 +335,17 @@ KAGUNE_TEST(closed_stream_frees_its_buffers)
 
     loop.run();
 
-    KAGUNE_CHECK(cancelled > 0);
+    TSUNAGI_CHECK(cancelled > 0);
 
     for (int index = 0; index < 4; index++)
     {
-        KAGUNE_CHECK(loop.allocate(10)->pooled());
+        TSUNAGI_CHECK(loop.allocate(10)->pooled());
     }
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(udp_sends_pool_data)
+TSUNAGI_TEST(udp_sends_pool_data)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx, WriteMode::ZctxFixed})
     {
@@ -357,7 +357,7 @@ KAGUNE_TEST(udp_sends_pool_data)
 
         server.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
 
             received = packet->data.data();
 
@@ -371,6 +371,6 @@ KAGUNE_TEST(udp_sends_pool_data)
         client.send_to(std::move(*buffer), Address("127.0.0.1", port_of(server.fd())), {}, mode);
         loop.run();
 
-        KAGUNE_CHECK(received == "from the pool");
+        TSUNAGI_CHECK(received == "from the pool");
     }
 }

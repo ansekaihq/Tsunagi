@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -16,19 +16,19 @@
 #include <utility>
 #include <vector>
 
-using kagune::Buffer;
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::RecvMode;
-using kagune::WriteMode;
-using kagune::net::tcp::RecvCallback;
-using kagune::net::tcp::RecvResult;
-using kagune::net::tcp::Stream;
-using kagune::net::tcp::WriteResult;
-using kagune::test::random_bytes;
-using kagune::test::read_all;
-using kagune::test::socket_pair;
-using kagune::test::write_all;
+using tsunagi::Buffer;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::RecvMode;
+using tsunagi::WriteMode;
+using tsunagi::net::tcp::RecvCallback;
+using tsunagi::net::tcp::RecvResult;
+using tsunagi::net::tcp::Stream;
+using tsunagi::net::tcp::WriteResult;
+using tsunagi::test::random_bytes;
+using tsunagi::test::read_all;
+using tsunagi::test::socket_pair;
+using tsunagi::test::write_all;
 
 namespace
 {
@@ -74,7 +74,7 @@ namespace
 
         stream.on_recv([&](RecvResult chunk)
         {
-            KAGUNE_CHECK(chunk.has_value());
+            TSUNAGI_CHECK(chunk.has_value());
 
             if (chunk->empty())
             {
@@ -92,7 +92,7 @@ namespace
 
             stream.write(std::move(*chunk), [&](WriteResult count)
             {
-                KAGUNE_CHECK(count.has_value());
+                TSUNAGI_CHECK(count.has_value());
                 written += *count;
 
                 if (finished && written == received)
@@ -106,14 +106,14 @@ namespace
         writer.join();
         reader.join();
 
-        KAGUNE_CHECK(result == data);
-        KAGUNE_CHECK(loop.buffers().available() == kBigLoop.buffer_count);
+        TSUNAGI_CHECK(result == data);
+        TSUNAGI_CHECK(loop.buffers().available() == kBigLoop.buffer_count);
 
         ::close(pair.client);
     }
 } // namespace
 
-KAGUNE_TEST(recv_gets_data_and_end)
+TSUNAGI_TEST(recv_gets_data_and_end)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -123,7 +123,7 @@ KAGUNE_TEST(recv_gets_data_and_end)
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
 
         if (chunk->empty())
         {
@@ -140,27 +140,27 @@ KAGUNE_TEST(recv_gets_data_and_end)
 
     loop.run();
 
-    KAGUNE_CHECK(received == "hello");
-    KAGUNE_CHECK(ends == 1);
-    KAGUNE_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+    TSUNAGI_CHECK(received == "hello");
+    TSUNAGI_CHECK(ends == 1);
+    TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
 }
 
-KAGUNE_TEST(echo_keeps_data_in_normal_mode)
+TSUNAGI_TEST(echo_keeps_data_in_normal_mode)
 {
     echo(WriteMode::Normal, 5 << 20);
 }
 
-KAGUNE_TEST(echo_keeps_data_in_zctx_mode)
+TSUNAGI_TEST(echo_keeps_data_in_zctx_mode)
 {
     echo(WriteMode::Zctx, 5 << 20);
 }
 
-KAGUNE_TEST(echo_keeps_data_in_coalesced_mode)
+TSUNAGI_TEST(echo_keeps_data_in_coalesced_mode)
 {
     echo(WriteMode::Coalesced, 5 << 20);
 }
 
-KAGUNE_TEST(writes_keep_their_order)
+TSUNAGI_TEST(writes_keep_their_order)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -182,8 +182,8 @@ KAGUNE_TEST(writes_keep_their_order)
 
         stream.write(chunks[index], [&order, index, size = chunks[index].size()](WriteResult count)
         {
-            KAGUNE_CHECK(count.has_value());
-            KAGUNE_CHECK(*count == size);
+            TSUNAGI_CHECK(count.has_value());
+            TSUNAGI_CHECK(*count == size);
             order.push_back(index);
         }, mode);
     }
@@ -193,17 +193,17 @@ KAGUNE_TEST(writes_keep_their_order)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(result == expected);
+    TSUNAGI_CHECK(result == expected);
 
     for (int index = 0; index < 20; index++)
     {
-        KAGUNE_CHECK(order[index] == index);
+        TSUNAGI_CHECK(order[index] == index);
     }
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(coalesced_writes_mix_with_normal_writes)
+TSUNAGI_TEST(coalesced_writes_mix_with_normal_writes)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -226,8 +226,8 @@ KAGUNE_TEST(coalesced_writes_mix_with_normal_writes)
 
         stream.write(chunks[index], [&order, index, size = chunks[index].size()](WriteResult count)
         {
-            KAGUNE_CHECK(count.has_value());
-            KAGUNE_CHECK(*count == size);
+            TSUNAGI_CHECK(count.has_value());
+            TSUNAGI_CHECK(*count == size);
             order.push_back(index);
         }, mode);
     }
@@ -237,18 +237,18 @@ KAGUNE_TEST(coalesced_writes_mix_with_normal_writes)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(result == expected);
-    KAGUNE_CHECK(order.size() == 300);
+    TSUNAGI_CHECK(result == expected);
+    TSUNAGI_CHECK(order.size() == 300);
 
     for (int index = 0; index < 300; index++)
     {
-        KAGUNE_CHECK(order[index] == index);
+        TSUNAGI_CHECK(order[index] == index);
     }
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(broken_pipe_fails_the_queue_without_signal)
+TSUNAGI_TEST(broken_pipe_fails_the_queue_without_signal)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx})
     {
@@ -279,12 +279,12 @@ KAGUNE_TEST(broken_pipe_fails_the_queue_without_signal)
 
         loop.run();
 
-        KAGUNE_CHECK(errors + successes == 6);
-        KAGUNE_CHECK(errors > 0);
+        TSUNAGI_CHECK(errors + successes == 6);
+        TSUNAGI_CHECK(errors > 0);
     }
 }
 
-KAGUNE_TEST(reset_is_delivered_as_error)
+TSUNAGI_TEST(reset_is_delivered_as_error)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -292,21 +292,21 @@ KAGUNE_TEST(reset_is_delivered_as_error)
     std::error_code error;
 
     linger reset{1, 0};
-    KAGUNE_CHECK(::setsockopt(pair.client, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset)) == 0);
+    TSUNAGI_CHECK(::setsockopt(pair.client, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset)) == 0);
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(!chunk.has_value());
+        TSUNAGI_CHECK(!chunk.has_value());
         error = chunk.error();
     });
 
     ::close(pair.client);
     loop.run();
 
-    KAGUNE_CHECK(error.value() == ECONNRESET);
+    TSUNAGI_CHECK(error.value() == ECONNRESET);
 }
 
-KAGUNE_TEST(single_recv_fires_once)
+TSUNAGI_TEST(single_recv_fires_once)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -317,18 +317,18 @@ KAGUNE_TEST(single_recv_fires_once)
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value() && chunk->data() == "abc");
+        TSUNAGI_CHECK(chunk.has_value() && chunk->data() == "abc");
         count++;
     }, RecvMode::Single);
 
     loop.run();
 
-    KAGUNE_CHECK(count == 1);
+    TSUNAGI_CHECK(count == 1);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(single_recv_can_rearm_from_its_callback)
+TSUNAGI_TEST(single_recv_can_rearm_from_its_callback)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -337,7 +337,7 @@ KAGUNE_TEST(single_recv_can_rearm_from_its_callback)
 
     RecvCallback callback = [&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
 
         if (++count == 1)
         {
@@ -351,12 +351,12 @@ KAGUNE_TEST(single_recv_can_rearm_from_its_callback)
 
     loop.run();
 
-    KAGUNE_CHECK(count == 2);
+    TSUNAGI_CHECK(count == 2);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(wrong_calls_fail)
+TSUNAGI_TEST(wrong_calls_fail)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -364,17 +364,17 @@ KAGUNE_TEST(wrong_calls_fail)
     auto ignore = [](RecvResult) {};
 
     stream.on_recv(ignore);
-    KAGUNE_CHECK(error_of([&] { stream.on_recv(ignore); }) == EALREADY);
+    TSUNAGI_CHECK(error_of([&] { stream.on_recv(ignore); }) == EALREADY);
 
     stream.close();
-    KAGUNE_CHECK(error_of([&] { stream.on_recv(ignore); }) == EBADF);
-    KAGUNE_CHECK(error_of([&] { stream.write("x"); }) == EBADF);
+    TSUNAGI_CHECK(error_of([&] { stream.on_recv(ignore); }) == EBADF);
+    TSUNAGI_CHECK(error_of([&] { stream.write("x"); }) == EBADF);
 
     loop.run();
     ::close(pair.client);
 }
 
-KAGUNE_TEST(hoarded_buffers_park_the_recv)
+TSUNAGI_TEST(hoarded_buffers_park_the_recv)
 {
     Loop loop(kTinyRing);
     auto pair = socket_pair();
@@ -395,7 +395,7 @@ KAGUNE_TEST(hoarded_buffers_park_the_recv)
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
 
         if (chunk->empty())
         {
@@ -421,11 +421,11 @@ KAGUNE_TEST(hoarded_buffers_park_the_recv)
     writer.join();
     drain();
 
-    KAGUNE_CHECK(result == data);
-    KAGUNE_CHECK(loop.buffers().available() == kTinyRing.buffer_count);
+    TSUNAGI_CHECK(result == data);
+    TSUNAGI_CHECK(loop.buffers().available() == kTinyRing.buffer_count);
 }
 
-KAGUNE_TEST(parked_stream_can_be_closed)
+TSUNAGI_TEST(parked_stream_can_be_closed)
 {
     Loop loop(kTinyRing);
     auto pair = socket_pair();
@@ -438,24 +438,24 @@ KAGUNE_TEST(parked_stream_can_be_closed)
 
         stream.on_recv([&](RecvResult chunk)
         {
-            KAGUNE_CHECK(chunk.has_value());
+            TSUNAGI_CHECK(chunk.has_value());
             held.push_back(std::move(*chunk));
         });
 
         loop.run();
 
-        KAGUNE_CHECK(held.size() == kTinyRing.buffer_count);
+        TSUNAGI_CHECK(held.size() == kTinyRing.buffer_count);
     }
 
     held.clear();
     loop.run();
 
-    KAGUNE_CHECK(loop.buffers().available() == kTinyRing.buffer_count);
+    TSUNAGI_CHECK(loop.buffers().available() == kTinyRing.buffer_count);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(many_streams_share_a_tiny_ring)
+TSUNAGI_TEST(many_streams_share_a_tiny_ring)
 {
     Loop loop({.entries = 256, .buffer_count = 4, .buffer_size = 256});
     std::vector<std::unique_ptr<Stream>> streams;
@@ -475,7 +475,7 @@ KAGUNE_TEST(many_streams_share_a_tiny_ring)
     {
         streams[index]->on_recv([&, index](RecvResult chunk)
         {
-            KAGUNE_CHECK(chunk.has_value());
+            TSUNAGI_CHECK(chunk.has_value());
 
             if (chunk->empty())
             {
@@ -490,17 +490,17 @@ KAGUNE_TEST(many_streams_share_a_tiny_ring)
 
     loop.run();
 
-    KAGUNE_CHECK(closed == 32);
+    TSUNAGI_CHECK(closed == 32);
 
     for (int index = 0; index < 32; index++)
     {
-        KAGUNE_CHECK(received[index] == random_bytes(8192, index));
+        TSUNAGI_CHECK(received[index] == random_bytes(8192, index));
     }
 
-    KAGUNE_CHECK(loop.buffers().available() == 4);
+    TSUNAGI_CHECK(loop.buffers().available() == 4);
 }
 
-KAGUNE_TEST(stream_can_die_in_its_recv_callback)
+TSUNAGI_TEST(stream_can_die_in_its_recv_callback)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -511,12 +511,12 @@ KAGUNE_TEST(stream_can_die_in_its_recv_callback)
 
     loop.run();
 
-    KAGUNE_CHECK(stream == nullptr);
+    TSUNAGI_CHECK(stream == nullptr);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(stream_can_die_in_its_write_callback)
+TSUNAGI_TEST(stream_can_die_in_its_write_callback)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -526,19 +526,19 @@ KAGUNE_TEST(stream_can_die_in_its_write_callback)
     stream->write("a", [&](WriteResult) { stream.reset(); });
     stream->write("b", [&](WriteResult count)
     {
-        KAGUNE_CHECK(!count.has_value());
-        KAGUNE_CHECK(count.error().value() == ECANCELED);
+        TSUNAGI_CHECK(!count.has_value());
+        TSUNAGI_CHECK(count.error().value() == ECANCELED);
         cancelled++;
     });
 
     loop.run();
 
-    KAGUNE_CHECK(cancelled == 1);
+    TSUNAGI_CHECK(cancelled == 1);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(close_cancels_writes_after_the_kernel_leaves)
+TSUNAGI_TEST(close_cancels_writes_after_the_kernel_leaves)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx})
     {
@@ -550,7 +550,7 @@ KAGUNE_TEST(close_cancels_writes_after_the_kernel_leaves)
         {
             Stream stream(loop, pair.server);
 
-            stream.on_recv([](RecvResult) { KAGUNE_CHECK(false); });
+            stream.on_recv([](RecvResult) { TSUNAGI_CHECK(false); });
 
             for (int index = 0; index < 3; index++)
             {
@@ -563,14 +563,14 @@ KAGUNE_TEST(close_cancels_writes_after_the_kernel_leaves)
 
         loop.run();
 
-        KAGUNE_CHECK(called == 3);
-        KAGUNE_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+        TSUNAGI_CHECK(called == 3);
+        TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
 
         ::close(pair.client);
     }
 }
 
-KAGUNE_TEST(loop_can_die_with_a_retired_write)
+TSUNAGI_TEST(loop_can_die_with_a_retired_write)
 {
     Loop loop(kTinyRing);
     auto pair = socket_pair();
@@ -581,7 +581,7 @@ KAGUNE_TEST(loop_can_die_with_a_retired_write)
 
     stream->on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
 
         if (chunk->empty())
         {
@@ -603,7 +603,7 @@ KAGUNE_TEST(loop_can_die_with_a_retired_write)
     ::close(pair.client);
 }
 
-KAGUNE_TEST(stream_can_move_while_working)
+TSUNAGI_TEST(stream_can_move_while_working)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -615,7 +615,7 @@ KAGUNE_TEST(stream_can_move_while_working)
 
         stream.on_recv([&](RecvResult chunk)
         {
-            KAGUNE_CHECK(chunk.has_value());
+            TSUNAGI_CHECK(chunk.has_value());
 
             if (chunk->empty())
             {
@@ -635,10 +635,10 @@ KAGUNE_TEST(stream_can_move_while_working)
 
     loop.run();
 
-    KAGUNE_CHECK(count == 1);
+    TSUNAGI_CHECK(count == 1);
 }
 
-KAGUNE_TEST(shutdown_comes_after_all_writes)
+TSUNAGI_TEST(shutdown_comes_after_all_writes)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx})
     {
@@ -652,7 +652,7 @@ KAGUNE_TEST(shutdown_comes_after_all_writes)
         stream.write(data, {}, mode);
         stream.shutdown([&](WriteResult status)
         {
-            KAGUNE_CHECK(status.has_value());
+            TSUNAGI_CHECK(status.has_value());
             finished++;
         });
 
@@ -662,14 +662,14 @@ KAGUNE_TEST(shutdown_comes_after_all_writes)
         loop.run();
         reader.join();
 
-        KAGUNE_CHECK(finished == 1);
-        KAGUNE_CHECK(result == data);
+        TSUNAGI_CHECK(finished == 1);
+        TSUNAGI_CHECK(result == data);
 
         ::close(pair.client);
     }
 }
 
-KAGUNE_TEST(shutdown_keeps_receiving)
+TSUNAGI_TEST(shutdown_keeps_receiving)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -678,16 +678,16 @@ KAGUNE_TEST(shutdown_keeps_receiving)
 
     stream.on_recv([&](RecvResult chunk)
     {
-        KAGUNE_CHECK(chunk.has_value());
+        TSUNAGI_CHECK(chunk.has_value());
         received += chunk->data();
     });
 
     stream.shutdown([&](WriteResult status)
     {
-        KAGUNE_CHECK(status.has_value());
+        TSUNAGI_CHECK(status.has_value());
 
         char byte;
-        KAGUNE_CHECK(::read(pair.client, &byte, 1) == 0);
+        TSUNAGI_CHECK(::read(pair.client, &byte, 1) == 0);
 
         write_all(pair.client, "still open");
         ::close(pair.client);
@@ -695,10 +695,10 @@ KAGUNE_TEST(shutdown_keeps_receiving)
 
     loop.run();
 
-    KAGUNE_CHECK(received == "still open");
+    TSUNAGI_CHECK(received == "still open");
 }
 
-KAGUNE_TEST(write_after_shutdown_fails)
+TSUNAGI_TEST(write_after_shutdown_fails)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -708,35 +708,35 @@ KAGUNE_TEST(write_after_shutdown_fails)
     stream.shutdown();
     stream.write("late", [&](WriteResult count)
     {
-        KAGUNE_CHECK(!count.has_value());
-        KAGUNE_CHECK(count.error().value() == EPIPE);
+        TSUNAGI_CHECK(!count.has_value());
+        TSUNAGI_CHECK(count.error().value() == EPIPE);
         errors++;
     });
 
     loop.run();
 
-    KAGUNE_CHECK(errors == 1);
+    TSUNAGI_CHECK(errors == 1);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(stream_can_close_in_shutdown_callback)
+TSUNAGI_TEST(stream_can_close_in_shutdown_callback)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
     auto stream = std::make_unique<Stream>(loop, pair.server);
 
-    stream->on_recv([](RecvResult) { KAGUNE_CHECK(false); });
+    stream->on_recv([](RecvResult) { TSUNAGI_CHECK(false); });
     stream->shutdown([&](WriteResult) { stream.reset(); });
 
     loop.run();
 
-    KAGUNE_CHECK(stream == nullptr);
+    TSUNAGI_CHECK(stream == nullptr);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(pending_bytes_follow_the_queue)
+TSUNAGI_TEST(pending_bytes_follow_the_queue)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -744,24 +744,24 @@ KAGUNE_TEST(pending_bytes_follow_the_queue)
     std::string blob = random_bytes(1 << 20);
     std::string result;
 
-    KAGUNE_CHECK(stream.pending_bytes() == 0);
+    TSUNAGI_CHECK(stream.pending_bytes() == 0);
 
     stream.write(blob);
     stream.write(blob);
 
-    KAGUNE_CHECK(stream.pending_bytes() == blob.size() * 2);
+    TSUNAGI_CHECK(stream.pending_bytes() == blob.size() * 2);
 
     std::thread reader([&] { result = read_all(pair.client, blob.size() * 2); });
 
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(stream.pending_bytes() == 0);
+    TSUNAGI_CHECK(stream.pending_bytes() == 0);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(full_queue_drains_once_at_low_limit)
+TSUNAGI_TEST(full_queue_drains_once_at_low_limit)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -775,18 +775,18 @@ KAGUNE_TEST(full_queue_drains_once_at_low_limit)
     {
         drains++;
 
-        KAGUNE_CHECK(stream.writable());
-        KAGUNE_CHECK(stream.pending_bytes() <= (1 << 20));
+        TSUNAGI_CHECK(stream.writable());
+        TSUNAGI_CHECK(stream.pending_bytes() <= (1 << 20));
     });
 
     for (int index = 0; index < 3; index++)
     {
         stream.write(blob);
-        KAGUNE_CHECK(stream.writable());
+        TSUNAGI_CHECK(stream.writable());
     }
 
     stream.write(blob);
-    KAGUNE_CHECK(!stream.writable());
+    TSUNAGI_CHECK(!stream.writable());
 
     stream.write(blob);
 
@@ -795,12 +795,12 @@ KAGUNE_TEST(full_queue_drains_once_at_low_limit)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(drains == 1);
+    TSUNAGI_CHECK(drains == 1);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(failed_queue_is_not_counted)
+TSUNAGI_TEST(failed_queue_is_not_counted)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -814,15 +814,15 @@ KAGUNE_TEST(failed_queue_is_not_counted)
     stream.write(blob);
     stream.write(blob);
 
-    KAGUNE_CHECK(!stream.writable());
+    TSUNAGI_CHECK(!stream.writable());
 
     loop.run();
 
-    KAGUNE_CHECK(stream.pending_bytes() == 0);
-    KAGUNE_CHECK(stream.writable());
+    TSUNAGI_CHECK(stream.pending_bytes() == 0);
+    TSUNAGI_CHECK(stream.writable());
 }
 
-KAGUNE_TEST(zero_copy_falls_back_when_locked_memory_runs_out)
+TSUNAGI_TEST(zero_copy_falls_back_when_locked_memory_runs_out)
 {
     Loop loop(kBigLoop);
     auto pair = socket_pair();
@@ -832,16 +832,16 @@ KAGUNE_TEST(zero_copy_falls_back_when_locked_memory_runs_out)
     int finished = 0;
 
     rlimit old_limit;
-    KAGUNE_CHECK(::getrlimit(RLIMIT_MEMLOCK, &old_limit) == 0);
+    TSUNAGI_CHECK(::getrlimit(RLIMIT_MEMLOCK, &old_limit) == 0);
 
     // The ring is already created, only the pages of the send are over this limit
     rlimit limit = old_limit;
     limit.rlim_cur = 1024;
-    KAGUNE_CHECK(::setrlimit(RLIMIT_MEMLOCK, &limit) == 0);
+    TSUNAGI_CHECK(::setrlimit(RLIMIT_MEMLOCK, &limit) == 0);
 
     stream.write(data, [&](WriteResult count)
     {
-        KAGUNE_CHECK(count.has_value() && *count == data.size());
+        TSUNAGI_CHECK(count.has_value() && *count == data.size());
         finished++;
     }, WriteMode::Zctx);
 
@@ -850,9 +850,9 @@ KAGUNE_TEST(zero_copy_falls_back_when_locked_memory_runs_out)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(::setrlimit(RLIMIT_MEMLOCK, &old_limit) == 0);
-    KAGUNE_CHECK(finished == 1);
-    KAGUNE_CHECK(result == data);
+    TSUNAGI_CHECK(::setrlimit(RLIMIT_MEMLOCK, &old_limit) == 0);
+    TSUNAGI_CHECK(finished == 1);
+    TSUNAGI_CHECK(result == data);
 
     ::close(pair.client);
 }

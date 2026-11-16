@@ -13,20 +13,20 @@
 constexpr int kRetries = 300;
 constexpr int kRetryUs = 10000;
 
-std::unique_ptr<kagune::Loop> kagune::test::open_loop(const kagune::LoopOptions &options)
+std::unique_ptr<tsunagi::Loop> tsunagi::test::open_loop(const tsunagi::LoopOptions &options)
 {
     for (int retry = 0; retry < kRetries; retry++)
     {
         try
         {
-            return std::make_unique<kagune::Loop>(options);
+            return std::make_unique<tsunagi::Loop>(options);
         }
         catch (const std::system_error &error)
         {
-            KAGUNE_CHECK(error.code().value() == ENOMEM);
+            TSUNAGI_CHECK(error.code().value() == ENOMEM);
             ::usleep(kRetryUs);
         }
     }
 
-    kagune::test::skip("ulimit -l stays full");
+    tsunagi::test::skip("ulimit -l stays full");
 }

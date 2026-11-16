@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -6,8 +6,8 @@
 #include <thread>
 #include <vector>
 
-using kagune::net::udp::RecvResult;
-using kagune::net::udp::UdpSocket;
+using tsunagi::net::udp::RecvResult;
+using tsunagi::net::udp::UdpSocket;
 
 /**
  * Constants
@@ -21,7 +21,7 @@ constexpr unsigned kBufferSize = 2048; // Enough for a normal packet, a bigger o
 // Every worker has its own loop and socket, the kernel picks a worker with the address of the sender
 void worker(unsigned id)
 {
-    kagune::Loop loop({.entries = kEntries,
+    tsunagi::Loop loop({.entries = kEntries,
                        .buffer_count = kBufferCount,
                        .buffer_size = kBufferSize,
                        .write_small_count = 0,
@@ -29,7 +29,7 @@ void worker(unsigned id)
                        .write_large_count = 0,
                        .cpu = static_cast<int>(id)});
 
-    auto socket = UdpSocket::bind(loop, kPort, {.port_mode = kagune::PortMode::Shared});
+    auto socket = UdpSocket::bind(loop, kPort, {.port_mode = tsunagi::PortMode::Shared});
 
     socket.on_recv([&socket](RecvResult packet)
     {

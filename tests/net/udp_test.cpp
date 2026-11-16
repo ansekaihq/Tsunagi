@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -15,18 +15,18 @@
 #include <utility>
 #include <vector>
 
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::RecvMode;
-using kagune::WriteMode;
-using kagune::net::Address;
-using kagune::net::udp::Datagram;
-using kagune::net::udp::RecvCallback;
-using kagune::net::udp::RecvResult;
-using kagune::net::udp::SendResult;
-using kagune::net::udp::UdpSocket;
-using kagune::test::port_of;
-using kagune::test::send_packet;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::RecvMode;
+using tsunagi::WriteMode;
+using tsunagi::net::Address;
+using tsunagi::net::udp::Datagram;
+using tsunagi::net::udp::RecvCallback;
+using tsunagi::net::udp::RecvResult;
+using tsunagi::net::udp::SendResult;
+using tsunagi::net::udp::UdpSocket;
+using tsunagi::test::port_of;
+using tsunagi::test::send_packet;
 
 namespace
 {
@@ -56,7 +56,7 @@ namespace
     }
 } // namespace
 
-KAGUNE_TEST(multishot_gets_packets_and_senders)
+TSUNAGI_TEST(multishot_gets_packets_and_senders)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -66,7 +66,7 @@ KAGUNE_TEST(multishot_gets_packets_and_senders)
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    KAGUNE_CHECK(::bind(client, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0);
+    TSUNAGI_CHECK(::bind(client, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0);
 
     for (int index = 0; index < 10; index++)
     {
@@ -75,11 +75,11 @@ KAGUNE_TEST(multishot_gets_packets_and_senders)
 
     socket.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value());
-        KAGUNE_CHECK(packet->data.data() == "packet" + std::to_string(received));
-        KAGUNE_CHECK(packet->from.ip() == "127.0.0.1");
-        KAGUNE_CHECK(packet->from.port() == port_of(client));
-        KAGUNE_CHECK(!packet->truncated);
+        TSUNAGI_CHECK(packet.has_value());
+        TSUNAGI_CHECK(packet->data.data() == "packet" + std::to_string(received));
+        TSUNAGI_CHECK(packet->from.ip() == "127.0.0.1");
+        TSUNAGI_CHECK(packet->from.port() == port_of(client));
+        TSUNAGI_CHECK(!packet->truncated);
 
         if (++received == 10)
         {
@@ -89,13 +89,13 @@ KAGUNE_TEST(multishot_gets_packets_and_senders)
 
     loop.run();
 
-    KAGUNE_CHECK(received == 10);
-    KAGUNE_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+    TSUNAGI_CHECK(received == 10);
+    TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
 
     ::close(client);
 }
 
-KAGUNE_TEST(empty_packet_is_not_an_error)
+TSUNAGI_TEST(empty_packet_is_not_an_error)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -104,14 +104,14 @@ KAGUNE_TEST(empty_packet_is_not_an_error)
 
     socket.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value() && packet->data.empty());
+        TSUNAGI_CHECK(packet.has_value() && packet->data.empty());
         socket.close();
     });
 
     loop.run();
 }
 
-KAGUNE_TEST(binary_payload_is_kept)
+TSUNAGI_TEST(binary_payload_is_kept)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -121,14 +121,14 @@ KAGUNE_TEST(binary_payload_is_kept)
 
     socket.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value() && packet->data.data() == data);
+        TSUNAGI_CHECK(packet.has_value() && packet->data.data() == data);
         socket.close();
     });
 
     loop.run();
 }
 
-KAGUNE_TEST(big_packets_are_truncated)
+TSUNAGI_TEST(big_packets_are_truncated)
 {
     for (RecvMode mode : {RecvMode::Multishot, RecvMode::Single})
     {
@@ -140,8 +140,8 @@ KAGUNE_TEST(big_packets_are_truncated)
 
         socket.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value() && packet->truncated);
-            KAGUNE_CHECK(packet->data.size() <= kShortBuffers.buffer_size);
+            TSUNAGI_CHECK(packet.has_value() && packet->truncated);
+            TSUNAGI_CHECK(packet->data.size() <= kShortBuffers.buffer_size);
 
             received = true;
             socket.close();
@@ -149,11 +149,11 @@ KAGUNE_TEST(big_packets_are_truncated)
 
         loop.run();
 
-        KAGUNE_CHECK(received);
+        TSUNAGI_CHECK(received);
     }
 }
 
-KAGUNE_TEST(single_recv_gets_the_sender)
+TSUNAGI_TEST(single_recv_gets_the_sender)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -164,9 +164,9 @@ KAGUNE_TEST(single_recv_gets_the_sender)
 
     RecvCallback callback = [&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value());
-        KAGUNE_CHECK(packet->from.ip() == "127.0.0.1");
-        KAGUNE_CHECK(packet->from.port() != 0);
+        TSUNAGI_CHECK(packet.has_value());
+        TSUNAGI_CHECK(packet->from.ip() == "127.0.0.1");
+        TSUNAGI_CHECK(packet->from.port() != 0);
 
         received.emplace_back(packet->data.data());
 
@@ -179,11 +179,11 @@ KAGUNE_TEST(single_recv_gets_the_sender)
     socket.on_recv(callback, RecvMode::Single);
     loop.run();
 
-    KAGUNE_CHECK((received == std::vector<std::string>{"one", "two"}));
-    KAGUNE_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+    TSUNAGI_CHECK((received == std::vector<std::string>{"one", "two"}));
+    TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
 }
 
-KAGUNE_TEST(sends_arrive_in_order)
+TSUNAGI_TEST(sends_arrive_in_order)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx})
     {
@@ -197,7 +197,7 @@ KAGUNE_TEST(sends_arrive_in_order)
 
         receiver.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
             received.emplace_back(packet->data.data());
 
             if (received.size() == 50)
@@ -212,23 +212,23 @@ KAGUNE_TEST(sends_arrive_in_order)
 
             sender.send_to(packets.back(), to, [&](SendResult result)
             {
-                KAGUNE_CHECK(result.has_value());
+                TSUNAGI_CHECK(result.has_value());
                 sent++;
             }, mode);
         }
 
         loop.run();
 
-        KAGUNE_CHECK(sent == 50);
+        TSUNAGI_CHECK(sent == 50);
 
         for (int index = 0; index < 50; index++)
         {
-            KAGUNE_CHECK(received[index] == packets[index]);
+            TSUNAGI_CHECK(received[index] == packets[index]);
         }
     }
 }
 
-KAGUNE_TEST(received_buffer_can_be_sent_back)
+TSUNAGI_TEST(received_buffer_can_be_sent_back)
 {
     for (WriteMode mode : {WriteMode::Normal, WriteMode::Zctx})
     {
@@ -240,13 +240,13 @@ KAGUNE_TEST(received_buffer_can_be_sent_back)
 
         server.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
             server.send_to(std::move(packet->data), packet->from, {}, mode);
         });
 
         client.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
 
             reply = packet->data.data();
 
@@ -257,12 +257,12 @@ KAGUNE_TEST(received_buffer_can_be_sent_back)
         client.send_to(ping, local(server.fd()));
         loop.run();
 
-        KAGUNE_CHECK(reply == ping);
-        KAGUNE_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+        TSUNAGI_CHECK(reply == ping);
+        TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
     }
 }
 
-KAGUNE_TEST(failed_send_does_not_stop_the_next)
+TSUNAGI_TEST(failed_send_does_not_stop_the_next)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -274,39 +274,39 @@ KAGUNE_TEST(failed_send_does_not_stop_the_next)
 
     socket.send_to(big, to, [&](SendResult result)
     {
-        KAGUNE_CHECK(!result.has_value());
+        TSUNAGI_CHECK(!result.has_value());
         error = result.error();
     });
 
     socket.send_to(small, to, [&](SendResult result)
     {
-        KAGUNE_CHECK(result.has_value());
+        TSUNAGI_CHECK(result.has_value());
         sent++;
     });
 
     loop.run();
 
-    KAGUNE_CHECK(error.value() == EMSGSIZE);
-    KAGUNE_CHECK(sent == 1);
+    TSUNAGI_CHECK(error.value() == EMSGSIZE);
+    TSUNAGI_CHECK(sent == 1);
 }
 
-KAGUNE_TEST(wrong_calls_fail)
+TSUNAGI_TEST(wrong_calls_fail)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
     auto ignore = [](RecvResult) {};
 
     socket.on_recv(ignore);
-    KAGUNE_CHECK(error_of([&] { socket.on_recv(ignore); }) == EALREADY);
+    TSUNAGI_CHECK(error_of([&] { socket.on_recv(ignore); }) == EALREADY);
 
     socket.close();
-    KAGUNE_CHECK(error_of([&] { socket.on_recv(ignore); }) == EBADF);
-    KAGUNE_CHECK(error_of([&] { socket.send_to("x", Address("127.0.0.1", 1)); }) == EBADF);
+    TSUNAGI_CHECK(error_of([&] { socket.on_recv(ignore); }) == EBADF);
+    TSUNAGI_CHECK(error_of([&] { socket.send_to("x", Address("127.0.0.1", 1)); }) == EBADF);
 
     loop.run();
 }
 
-KAGUNE_TEST(hoarded_buffers_park_the_recv)
+TSUNAGI_TEST(hoarded_buffers_park_the_recv)
 {
     Loop loop(kTinyRing);
     auto socket = UdpSocket::bind(loop, 0);
@@ -321,7 +321,7 @@ KAGUNE_TEST(hoarded_buffers_park_the_recv)
 
     socket.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value());
+        TSUNAGI_CHECK(packet.has_value());
         held.push_back(std::move(*packet));
 
         if (++count == 12)
@@ -332,7 +332,7 @@ KAGUNE_TEST(hoarded_buffers_park_the_recv)
 
     loop.run();
 
-    KAGUNE_CHECK(held.size() == kTinyRing.buffer_count);
+    TSUNAGI_CHECK(held.size() == kTinyRing.buffer_count);
 
     while (!held.empty())
     {
@@ -345,15 +345,15 @@ KAGUNE_TEST(hoarded_buffers_park_the_recv)
         loop.run();
     }
 
-    KAGUNE_CHECK(received.size() == 12);
+    TSUNAGI_CHECK(received.size() == 12);
 
     for (int index = 0; index < 12; index++)
     {
-        KAGUNE_CHECK(received[index] == "packet" + std::to_string(index));
+        TSUNAGI_CHECK(received[index] == "packet" + std::to_string(index));
     }
 }
 
-KAGUNE_TEST(parked_socket_can_be_closed)
+TSUNAGI_TEST(parked_socket_can_be_closed)
 {
     Loop loop({.entries = 64, .buffer_count = 2, .buffer_size = 512});
     std::vector<Datagram> held;
@@ -368,22 +368,22 @@ KAGUNE_TEST(parked_socket_can_be_closed)
 
         socket.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
             held.push_back(std::move(*packet));
         });
 
         loop.run();
 
-        KAGUNE_CHECK(held.size() == 2);
+        TSUNAGI_CHECK(held.size() == 2);
     }
 
     held.clear();
     loop.run();
 
-    KAGUNE_CHECK(loop.buffers().available() == 2);
+    TSUNAGI_CHECK(loop.buffers().available() == 2);
 }
 
-KAGUNE_TEST(close_finishes_send_callbacks)
+TSUNAGI_TEST(close_finishes_send_callbacks)
 {
     Loop loop(kSmallLoop);
     std::string data = "x";
@@ -397,34 +397,34 @@ KAGUNE_TEST(close_finishes_send_callbacks)
 
         socket.send_to(data, to, [&](SendResult result)
         {
-            KAGUNE_CHECK(!result.has_value());
-            KAGUNE_CHECK(result.error().value() == ECANCELED);
+            TSUNAGI_CHECK(!result.has_value());
+            TSUNAGI_CHECK(result.error().value() == ECANCELED);
             called++;
         });
     }
 
     loop.run();
 
-    KAGUNE_CHECK(called == 2);
+    TSUNAGI_CHECK(called == 2);
 }
 
-KAGUNE_TEST(destroyed_socket_ends_run)
+TSUNAGI_TEST(destroyed_socket_ends_run)
 {
     Loop loop(kSmallLoop);
 
     {
         auto socket = UdpSocket::bind(loop, 0);
 
-        socket.on_recv([](RecvResult) { KAGUNE_CHECK(false); });
+        socket.on_recv([](RecvResult) { TSUNAGI_CHECK(false); });
         socket.send_to("x", Address("127.0.0.1", 9));
     }
 
     loop.run();
 
-    KAGUNE_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+    TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
 }
 
-KAGUNE_TEST(socket_can_die_in_its_callback)
+TSUNAGI_TEST(socket_can_die_in_its_callback)
 {
     Loop loop(kSmallLoop);
     auto socket = std::make_unique<UdpSocket>(UdpSocket::bind(loop, 0));
@@ -434,10 +434,10 @@ KAGUNE_TEST(socket_can_die_in_its_callback)
 
     loop.run();
 
-    KAGUNE_CHECK(socket == nullptr);
+    TSUNAGI_CHECK(socket == nullptr);
 }
 
-KAGUNE_TEST(socket_can_move_while_receiving)
+TSUNAGI_TEST(socket_can_move_while_receiving)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -447,7 +447,7 @@ KAGUNE_TEST(socket_can_move_while_receiving)
 
     socket.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value());
+        TSUNAGI_CHECK(packet.has_value());
         count++;
         moved->close();
     });
@@ -457,39 +457,39 @@ KAGUNE_TEST(socket_can_move_while_receiving)
 
     loop.run();
 
-    KAGUNE_CHECK(count == 1);
+    TSUNAGI_CHECK(count == 1);
 }
 
-KAGUNE_TEST(incremental_buffers_need_single_recv)
+TSUNAGI_TEST(incremental_buffers_need_single_recv)
 {
-    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .buffer_mode = kagune::BufferMode::Incremental});
+    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .buffer_mode = tsunagi::BufferMode::Incremental});
     auto socket = UdpSocket::bind(loop, 0);
 
-    KAGUNE_CHECK(error_of([&] { socket.on_recv([](RecvResult) {}); }) == ENOTSUP);
+    TSUNAGI_CHECK(error_of([&] { socket.on_recv([](RecvResult) {}); }) == ENOTSUP);
 }
 
-KAGUNE_TEST(ipv6_packets_go_both_ways)
+TSUNAGI_TEST(ipv6_packets_go_both_ways)
 {
     for (RecvMode mode : {RecvMode::Multishot, RecvMode::Single})
     {
         Loop loop(kSmallLoop);
-        auto server = UdpSocket::bind(loop, 0, {.ip_mode = kagune::IpMode::V6});
-        auto client = UdpSocket::bind(loop, 0, {.ip_mode = kagune::IpMode::V6});
+        auto server = UdpSocket::bind(loop, 0, {.ip_mode = tsunagi::IpMode::V6});
+        auto client = UdpSocket::bind(loop, 0, {.ip_mode = tsunagi::IpMode::V6});
         std::string ping = "ping";
         std::string reply;
 
         server.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
-            KAGUNE_CHECK(packet->from.v6());
-            KAGUNE_CHECK(packet->from.ip() == "::1");
+            TSUNAGI_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet->from.v6());
+            TSUNAGI_CHECK(packet->from.ip() == "::1");
 
             server.send_to(std::move(packet->data), packet->from);
         }, mode);
 
         client.on_recv([&](RecvResult packet)
         {
-            KAGUNE_CHECK(packet.has_value());
+            TSUNAGI_CHECK(packet.has_value());
 
             reply = packet->data.data();
 
@@ -500,29 +500,29 @@ KAGUNE_TEST(ipv6_packets_go_both_ways)
         client.send_to(ping, Address("::1", port_of(server.fd())));
         loop.run();
 
-        KAGUNE_CHECK(reply == ping);
+        TSUNAGI_CHECK(reply == ping);
     }
 }
 
-KAGUNE_TEST(dual_socket_answers_ipv4)
+TSUNAGI_TEST(dual_socket_answers_ipv4)
 {
     Loop loop(kSmallLoop);
-    auto server = UdpSocket::bind(loop, 0, {.ip_mode = kagune::IpMode::Dual});
+    auto server = UdpSocket::bind(loop, 0, {.ip_mode = tsunagi::IpMode::Dual});
     auto client = UdpSocket::bind(loop, 0);
     std::string ping = "ping";
     std::string reply;
 
     server.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value());
-        KAGUNE_CHECK(packet->from.ip() == "::ffff:127.0.0.1");
+        TSUNAGI_CHECK(packet.has_value());
+        TSUNAGI_CHECK(packet->from.ip() == "::ffff:127.0.0.1");
 
         server.send_to(std::move(packet->data), packet->from);
     });
 
     client.on_recv([&](RecvResult packet)
     {
-        KAGUNE_CHECK(packet.has_value());
+        TSUNAGI_CHECK(packet.has_value());
 
         reply = packet->data.data();
 
@@ -533,10 +533,10 @@ KAGUNE_TEST(dual_socket_answers_ipv4)
     client.send_to(ping, Address("127.0.0.1", port_of(server.fd())));
     loop.run();
 
-    KAGUNE_CHECK(reply == ping);
+    TSUNAGI_CHECK(reply == ping);
 }
 
-KAGUNE_TEST(pending_bytes_follow_the_sends)
+TSUNAGI_TEST(pending_bytes_follow_the_sends)
 {
     Loop loop(kSmallLoop);
     auto socket = UdpSocket::bind(loop, 0);
@@ -550,15 +550,15 @@ KAGUNE_TEST(pending_bytes_follow_the_sends)
     socket.send_to(packet, to);
     socket.send_to(packet, to);
 
-    KAGUNE_CHECK(socket.pending_bytes() == 2000);
-    KAGUNE_CHECK(socket.writable());
+    TSUNAGI_CHECK(socket.pending_bytes() == 2000);
+    TSUNAGI_CHECK(socket.writable());
 
     socket.send_to(packet, to);
 
-    KAGUNE_CHECK(!socket.writable());
+    TSUNAGI_CHECK(!socket.writable());
 
     loop.run();
 
-    KAGUNE_CHECK(socket.pending_bytes() == 0);
-    KAGUNE_CHECK(drains == 1);
+    TSUNAGI_CHECK(socket.pending_bytes() == 0);
+    TSUNAGI_CHECK(drains == 1);
 }

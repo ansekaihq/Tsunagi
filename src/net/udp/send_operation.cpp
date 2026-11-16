@@ -1,6 +1,6 @@
-#include "kagune/net/udp/send_operation.hpp"
+#include "tsunagi/net/udp/send_operation.hpp"
 
-#include "kagune/core/loop.hpp"
+#include "tsunagi/core/loop.hpp"
 
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -11,17 +11,17 @@
 /**
  * Usings
  */
-using SendOperation = kagune::net::udp::detail::SendOperation;
-using SendCallback = kagune::net::udp::SendCallback;
+using SendOperation = tsunagi::net::udp::detail::SendOperation;
+using SendCallback = tsunagi::net::udp::SendCallback;
 
-SendOperation::SendOperation(kagune::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
+SendOperation::SendOperation(tsunagi::Loop &loop, int fd) : Operation(loop, fd), sent_(0)
 {
 }
 
 /**
  * Add to the queue
  */
-void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+void SendOperation::send(std::string_view data, tsunagi::Buffer owner, const tsunagi::net::Address &to, SendCallback callback, tsunagi::WriteMode mode)
 {
     sends_.push_back({data, std::move(owner), to, mode, std::move(callback)});
     budget_.add(data.size());
@@ -32,11 +32,11 @@ void SendOperation::send(std::string_view data, kagune::Buffer owner, const kagu
     }
 }
 
-void SendOperation::send(kagune::WriteBuffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+void SendOperation::send(tsunagi::WriteBuffer buffer, const tsunagi::net::Address &to, SendCallback callback, tsunagi::WriteMode mode)
 {
     std::string_view data = buffer.view();
 
-    sends_.push_back({data, kagune::Buffer(), to, mode, std::move(callback), std::move(buffer)});
+    sends_.push_back({data, tsunagi::Buffer(), to, mode, std::move(callback), std::move(buffer)});
     budget_.add(data.size());
 
     if (!armed())
@@ -48,7 +48,7 @@ void SendOperation::send(kagune::WriteBuffer buffer, const kagune::net::Address 
 /**
  * Get the counter of queued bytes
  */
-kagune::detail::WriteBudget &SendOperation::budget()
+tsunagi::detail::WriteBudget &SendOperation::budget()
 {
     return budget_;
 }
@@ -65,7 +65,7 @@ void SendOperation::prepare(io_uring_sqe *sqe)
 
     switch (pending.mode)
     {
-    case kagune::WriteMode::ZctxFixed:
+    case tsunagi::WriteMode::ZctxFixed:
         // Only the registered memory has an index, the rest pins its pages like Zctx
         if (index >= 0)
         {
@@ -74,12 +74,12 @@ void SendOperation::prepare(io_uring_sqe *sqe)
             break;
         }
         [[fallthrough]];
-    case kagune::WriteMode::Zctx:
+    case tsunagi::WriteMode::Zctx:
         io_uring_prep_send_zc(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, 0);
         io_uring_prep_send_set_addr(sqe, addr, addr_size);
         break;
-    case kagune::WriteMode::Normal:
-    case kagune::WriteMode::Coalesced:
+    case tsunagi::WriteMode::Normal:
+    case tsunagi::WriteMode::Coalesced:
         io_uring_prep_sendto(sqe, fd(), pending.data.data(), pending.data.size(), MSG_NOSIGNAL, addr, addr_size);
         break;
     }
@@ -101,10 +101,10 @@ void SendOperation::finish(int res, uint32_t flags)
 
     // Zero copy needs locked memory and the budget of the user can run out, a normal send doesn't care about it
     PendingSend &pending = sends_.front();
-    bool zero_copy = pending.mode == kagune::WriteMode::Zctx || pending.mode == kagune::WriteMode::ZctxFixed;
+    bool zero_copy = pending.mode == tsunagi::WriteMode::Zctx || pending.mode == tsunagi::WriteMode::ZctxFixed;
     if (zero_copy && (res == -ENOMEM || res == -ENOBUFS))
     {
-        pending.mode = kagune::WriteMode::Normal;
+        pending.mode = tsunagi::WriteMode::Normal;
         arm();
         return;
     }
@@ -120,7 +120,7 @@ void SendOperation::advance(int res)
     auto done = std::move(sends_.front());
     sends_.pop_front();
 
-    kagune::DrainCallback drain = budget_.remove(done.data.size());
+    tsunagi::DrainCallback drain = budget_.remove(done.data.size());
 
     if (!sends_.empty())
     {

@@ -4,7 +4,7 @@
 #include <cstdlib>
 
 // Stop the test binary if the condition is false, it also works in release builds
-#define KAGUNE_CHECK(condition)                                                                 \
+#define TSUNAGI_CHECK(condition)                                                                 \
     do                                                                                          \
     {                                                                                           \
         if (!(condition))                                                                       \
@@ -15,12 +15,12 @@
     } while (false)
 
 // Define a test, it runs from main of support/test.cpp
-#define KAGUNE_TEST(name)                                                       \
+#define TSUNAGI_TEST(name)                                                       \
     static void name();                                                         \
-    static kagune::test::Registration name##_registration(#name, name);         \
+    static tsunagi::test::Registration name##_registration(#name, name);         \
     static void name()
 
-namespace kagune::test
+namespace tsunagi::test
 {
     using TestFunction = void (*)();
 
@@ -33,4 +33,4 @@ namespace kagune::test
 
     // Skip the running test, for machines that don't have what it needs
     [[noreturn]] void skip(const char *reason);
-} // namespace kagune::test
+} // namespace tsunagi::test

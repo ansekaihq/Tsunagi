@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -12,14 +12,14 @@
 #include <thread>
 #include <utility>
 
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::WriteMode;
-using kagune::net::tcp::Stream;
-using kagune::net::tcp::WriteResult;
-using kagune::test::random_bytes;
-using kagune::test::read_all;
-using kagune::test::socket_pair;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::WriteMode;
+using tsunagi::net::tcp::Stream;
+using tsunagi::net::tcp::WriteResult;
+using tsunagi::test::random_bytes;
+using tsunagi::test::read_all;
+using tsunagi::test::socket_pair;
 
 namespace
 {
@@ -32,8 +32,8 @@ namespace
         explicit TempFile(const std::string &data)
         {
             fd_ = ::mkstemp(path_);
-            KAGUNE_CHECK(fd_ >= 0);
-            kagune::test::write_all(fd_, data);
+            TSUNAGI_CHECK(fd_ >= 0);
+            tsunagi::test::write_all(fd_, data);
         }
 
         ~TempFile()
@@ -46,12 +46,12 @@ namespace
         const char *path() const { return path_; }
 
     private:
-        char path_[32] = "/tmp/kagune_test_XXXXXX";
+        char path_[32] = "/tmp/tsunagi_test_XXXXXX";
         int fd_;
     };
 } // namespace
 
-KAGUNE_TEST(file_by_path_arrives_whole)
+TSUNAGI_TEST(file_by_path_arrives_whole)
 {
     std::string data = random_bytes(8 << 20, 4);
     TempFile file(data);
@@ -63,7 +63,7 @@ KAGUNE_TEST(file_by_path_arrives_whole)
 
     stream.send_file(file.path(), [&](WriteResult count)
     {
-        KAGUNE_CHECK(count.has_value());
+        TSUNAGI_CHECK(count.has_value());
         sent = *count;
     });
 
@@ -72,13 +72,13 @@ KAGUNE_TEST(file_by_path_arrives_whole)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(sent == data.size());
-    KAGUNE_CHECK(result == data);
+    TSUNAGI_CHECK(sent == data.size());
+    TSUNAGI_CHECK(result == data);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(part_of_a_file_is_sent)
+TSUNAGI_TEST(part_of_a_file_is_sent)
 {
     std::string data = random_bytes(1 << 16, 5);
     TempFile file(data);
@@ -89,7 +89,7 @@ KAGUNE_TEST(part_of_a_file_is_sent)
 
     stream.send_file(file.fd(), 1000, 5000, [](WriteResult count)
     {
-        KAGUNE_CHECK(count.has_value() && *count == 5000);
+        TSUNAGI_CHECK(count.has_value() && *count == 5000);
     });
 
     std::thread reader([&] { result = read_all(pair.client, 5000); });
@@ -97,12 +97,12 @@ KAGUNE_TEST(part_of_a_file_is_sent)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(result == data.substr(1000, 5000));
+    TSUNAGI_CHECK(result == data.substr(1000, 5000));
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(file_takes_its_turn_between_writes)
+TSUNAGI_TEST(file_takes_its_turn_between_writes)
 {
     std::string data = random_bytes(3 << 20, 6);
     TempFile file(data);
@@ -122,12 +122,12 @@ KAGUNE_TEST(file_takes_its_turn_between_writes)
     loop.run();
     reader.join();
 
-    KAGUNE_CHECK(result == head + data + tail);
+    TSUNAGI_CHECK(result == head + data + tail);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(empty_file_finishes)
+TSUNAGI_TEST(empty_file_finishes)
 {
     TempFile file("");
     Loop loop(kSmallLoop);
@@ -137,18 +137,18 @@ KAGUNE_TEST(empty_file_finishes)
 
     stream.send_file(file.path(), [&](WriteResult count)
     {
-        KAGUNE_CHECK(count.has_value() && *count == 0);
+        TSUNAGI_CHECK(count.has_value() && *count == 0);
         called++;
     });
 
     loop.run();
 
-    KAGUNE_CHECK(called == 1);
+    TSUNAGI_CHECK(called == 1);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(short_file_reports_what_it_sent)
+TSUNAGI_TEST(short_file_reports_what_it_sent)
 {
     TempFile file("12345");
     Loop loop(kSmallLoop);
@@ -158,19 +158,19 @@ KAGUNE_TEST(short_file_reports_what_it_sent)
 
     stream.send_file(file.fd(), 0, 100, [&](WriteResult count)
     {
-        KAGUNE_CHECK(count.has_value());
+        TSUNAGI_CHECK(count.has_value());
         sent = *count;
     });
 
     loop.run();
 
-    KAGUNE_CHECK(sent == 5);
-    KAGUNE_CHECK(stream.pending_bytes() == 0);
+    TSUNAGI_CHECK(sent == 5);
+    TSUNAGI_CHECK(stream.pending_bytes() == 0);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(missing_file_throws)
+TSUNAGI_TEST(missing_file_throws)
 {
     Loop loop(kSmallLoop);
     auto pair = socket_pair();
@@ -179,19 +179,19 @@ KAGUNE_TEST(missing_file_throws)
 
     try
     {
-        stream.send_file(std::string("/tmp/kagune_test_does_not_exist"));
+        stream.send_file(std::string("/tmp/tsunagi_test_does_not_exist"));
     }
     catch (const std::system_error &thrown)
     {
         error = thrown.code().value();
     }
 
-    KAGUNE_CHECK(error == ENOENT);
+    TSUNAGI_CHECK(error == ENOENT);
 
     ::close(pair.client);
 }
 
-KAGUNE_TEST(broken_connection_fails_the_file)
+TSUNAGI_TEST(broken_connection_fails_the_file)
 {
     std::string data = random_bytes(8 << 20, 7);
     TempFile file(data);
@@ -210,11 +210,11 @@ KAGUNE_TEST(broken_connection_fails_the_file)
 
     loop.run();
 
-    KAGUNE_CHECK(errors == 1);
-    KAGUNE_CHECK(stream.pending_bytes() == 0);
+    TSUNAGI_CHECK(errors == 1);
+    TSUNAGI_CHECK(stream.pending_bytes() == 0);
 }
 
-KAGUNE_TEST(closing_cancels_a_file)
+TSUNAGI_TEST(closing_cancels_a_file)
 {
     std::string data = random_bytes(32 << 20, 8);
     TempFile file(data);
@@ -238,7 +238,7 @@ KAGUNE_TEST(closing_cancels_a_file)
     ::shutdown(pair.client, SHUT_RDWR);
     loop.run();
 
-    KAGUNE_CHECK(cancelled == 1);
+    TSUNAGI_CHECK(cancelled == 1);
 
     ::close(pair.client);
 }

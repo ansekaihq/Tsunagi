@@ -1,4 +1,4 @@
-#include "kagune/core/page_memory.hpp"
+#include "tsunagi/core/page_memory.hpp"
 
 #include <linux/mman.h>
 #include <sys/mman.h>
@@ -9,7 +9,7 @@
 /**
  * Usings
  */
-using PageMemory = kagune::detail::PageMemory;
+using PageMemory = tsunagi::detail::PageMemory;
 
 /**
  * Constants

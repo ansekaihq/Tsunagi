@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -12,10 +12,10 @@
 
 using namespace std::chrono_literals;
 
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::Timer;
-using kagune::TimerMode;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::Timer;
+using tsunagi::TimerMode;
 using Clock = std::chrono::steady_clock;
 
 namespace
@@ -28,7 +28,7 @@ namespace
     }
 } // namespace
 
-KAGUNE_TEST(after_runs_once_on_time)
+TSUNAGI_TEST(after_runs_once_on_time)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -42,16 +42,16 @@ KAGUNE_TEST(after_runs_once_on_time)
         elapsed = milliseconds_since(start);
     });
 
-    KAGUNE_CHECK(timer.active());
+    TSUNAGI_CHECK(timer.active());
 
     loop.run();
 
-    KAGUNE_CHECK(runs == 1);
-    KAGUNE_CHECK(elapsed >= 30);
-    KAGUNE_CHECK(!timer.active());
+    TSUNAGI_CHECK(runs == 1);
+    TSUNAGI_CHECK(elapsed >= 30);
+    TSUNAGI_CHECK(!timer.active());
 }
 
-KAGUNE_TEST(every_keeps_its_period)
+TSUNAGI_TEST(every_keeps_its_period)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -71,12 +71,12 @@ KAGUNE_TEST(every_keeps_its_period)
     double elapsed = milliseconds_since(start);
 
     // Times are absolute, so small delays of runs don't add up
-    KAGUNE_CHECK(runs == 20);
-    KAGUNE_CHECK(elapsed >= 200);
-    KAGUNE_CHECK(elapsed < 260);
+    TSUNAGI_CHECK(runs == 20);
+    TSUNAGI_CHECK(elapsed >= 200);
+    TSUNAGI_CHECK(elapsed < 260);
 }
 
-KAGUNE_TEST(skip_mode_drops_missed_runs)
+TSUNAGI_TEST(skip_mode_drops_missed_runs)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -98,11 +98,11 @@ KAGUNE_TEST(skip_mode_drops_missed_runs)
     loop.run();
 
     // The next run was already armed and comes late, the third one is a full period after it
-    KAGUNE_CHECK(runs == 3);
-    KAGUNE_CHECK(milliseconds_since(start) >= 70);
+    TSUNAGI_CHECK(runs == 3);
+    TSUNAGI_CHECK(milliseconds_since(start) >= 70);
 }
 
-KAGUNE_TEST(catch_up_mode_runs_missed_ones)
+TSUNAGI_TEST(catch_up_mode_runs_missed_ones)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -124,11 +124,11 @@ KAGUNE_TEST(catch_up_mode_runs_missed_ones)
     auto start = Clock::now();
     loop.run();
 
-    KAGUNE_CHECK(runs == 6);
-    KAGUNE_CHECK(milliseconds_since(start) < 95);
+    TSUNAGI_CHECK(runs == 6);
+    TSUNAGI_CHECK(milliseconds_since(start) < 95);
 }
 
-KAGUNE_TEST(runs_never_overlap)
+TSUNAGI_TEST(runs_never_overlap)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -137,7 +137,7 @@ KAGUNE_TEST(runs_never_overlap)
 
     timer.every(1ms, [&]
     {
-        KAGUNE_CHECK(!inside);
+        TSUNAGI_CHECK(!inside);
 
         inside = true;
         ::usleep(3000);
@@ -151,59 +151,59 @@ KAGUNE_TEST(runs_never_overlap)
 
     loop.run();
 
-    KAGUNE_CHECK(runs == 5);
+    TSUNAGI_CHECK(runs == 5);
 }
 
-KAGUNE_TEST(stop_keeps_it_from_running)
+TSUNAGI_TEST(stop_keeps_it_from_running)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
 
-    timer.after(10ms, [] { KAGUNE_CHECK(false); });
+    timer.after(10ms, [] { TSUNAGI_CHECK(false); });
     timer.stop();
     timer.stop();
 
-    KAGUNE_CHECK(!timer.active());
+    TSUNAGI_CHECK(!timer.active());
 
     loop.run();
 }
 
-KAGUNE_TEST(destroyed_timer_does_not_run)
+TSUNAGI_TEST(destroyed_timer_does_not_run)
 {
     Loop loop(kSmallLoop);
 
     {
         Timer timer(loop);
-        timer.every(1ms, [] { KAGUNE_CHECK(false); });
+        timer.every(1ms, [] { TSUNAGI_CHECK(false); });
     }
 
     loop.run();
 }
 
-KAGUNE_TEST(loop_can_die_with_a_stopped_timer)
+TSUNAGI_TEST(loop_can_die_with_a_stopped_timer)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
 
-    timer.every(1ms, [] { KAGUNE_CHECK(false); });
+    timer.every(1ms, [] { TSUNAGI_CHECK(false); });
     timer.stop();
 }
 
-KAGUNE_TEST(calling_again_replaces_the_timer)
+TSUNAGI_TEST(calling_again_replaces_the_timer)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
     int runs = 0;
 
-    timer.after(5ms, [] { KAGUNE_CHECK(false); });
+    timer.after(5ms, [] { TSUNAGI_CHECK(false); });
     timer.after(10ms, [&] { runs++; });
 
     loop.run();
 
-    KAGUNE_CHECK(runs == 1);
+    TSUNAGI_CHECK(runs == 1);
 }
 
-KAGUNE_TEST(after_can_arm_itself_from_its_callback)
+TSUNAGI_TEST(after_can_arm_itself_from_its_callback)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -220,10 +220,10 @@ KAGUNE_TEST(after_can_arm_itself_from_its_callback)
     timer.after(1ms, callback);
     loop.run();
 
-    KAGUNE_CHECK(runs == 5);
+    TSUNAGI_CHECK(runs == 5);
 }
 
-KAGUNE_TEST(timer_can_die_in_its_callback)
+TSUNAGI_TEST(timer_can_die_in_its_callback)
 {
     Loop loop(kSmallLoop);
 
@@ -235,11 +235,11 @@ KAGUNE_TEST(timer_can_die_in_its_callback)
 
     loop.run();
 
-    KAGUNE_CHECK(once == nullptr);
-    KAGUNE_CHECK(repeating == nullptr);
+    TSUNAGI_CHECK(once == nullptr);
+    TSUNAGI_CHECK(repeating == nullptr);
 }
 
-KAGUNE_TEST(timer_can_move_while_active)
+TSUNAGI_TEST(timer_can_move_while_active)
 {
     Loop loop(kSmallLoop);
     Timer timer(loop);
@@ -249,15 +249,15 @@ KAGUNE_TEST(timer_can_move_while_active)
 
     Timer moved = std::move(timer);
 
-    KAGUNE_CHECK(moved.active());
-    KAGUNE_CHECK(!timer.active());
+    TSUNAGI_CHECK(moved.active());
+    TSUNAGI_CHECK(!timer.active());
 
     loop.run();
 
-    KAGUNE_CHECK(runs == 1);
+    TSUNAGI_CHECK(runs == 1);
 }
 
-KAGUNE_TEST(many_timers_run_in_time_order)
+TSUNAGI_TEST(many_timers_run_in_time_order)
 {
     Loop loop(kSmallLoop);
     std::vector<Timer> timers;
@@ -273,12 +273,12 @@ KAGUNE_TEST(many_timers_run_in_time_order)
 
     loop.run();
 
-    KAGUNE_CHECK((order == std::vector<int>{0, 1, 2, 3, 4}));
+    TSUNAGI_CHECK((order == std::vector<int>{0, 1, 2, 3, 4}));
 }
 
-KAGUNE_TEST(timer_works_with_sqpoll)
+TSUNAGI_TEST(timer_works_with_sqpoll)
 {
-    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .submit_mode = kagune::SubmitMode::Sqpoll});
+    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .submit_mode = tsunagi::SubmitMode::Sqpoll});
     Timer timer(loop);
     int runs = 0;
 
@@ -292,5 +292,5 @@ KAGUNE_TEST(timer_works_with_sqpoll)
 
     loop.run();
 
-    KAGUNE_CHECK(runs == 5);
+    TSUNAGI_CHECK(runs == 5);
 }

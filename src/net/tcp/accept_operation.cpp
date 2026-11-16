@@ -1,4 +1,4 @@
-#include "kagune/net/tcp/accept_operation.hpp"
+#include "tsunagi/net/tcp/accept_operation.hpp"
 
 #include <sys/socket.h>
 #include <unistd.h>
@@ -8,16 +8,16 @@
 /**
  * Usings
  */
-using AcceptOperation = kagune::net::tcp::detail::AcceptOperation;
-using Stream = kagune::net::tcp::Stream;
+using AcceptOperation = tsunagi::net::tcp::detail::AcceptOperation;
+using Stream = tsunagi::net::tcp::Stream;
 
 /**
  * Constants
  */
 constexpr auto kRetryDelay = std::chrono::milliseconds(100);
 
-AcceptOperation::AcceptOperation(kagune::Loop &loop, int fd, kagune::AcceptMode mode)
-    : Operation(loop, fd), mode_(mode), direct_(loop.options().file_mode == kagune::FileMode::Fixed), retrying_(false), retry_(loop)
+AcceptOperation::AcceptOperation(tsunagi::Loop &loop, int fd, tsunagi::AcceptMode mode)
+    : Operation(loop, fd), mode_(mode), direct_(loop.options().file_mode == tsunagi::FileMode::Fixed), retrying_(false), retry_(loop)
 {
 }
 
@@ -35,7 +35,7 @@ bool AcceptOperation::active() const
 void AcceptOperation::prepare(io_uring_sqe *sqe)
 {
     // Direct descriptors are not in the FD table, so they have nothing to close on exec
-    if (direct_ && mode_ == kagune::AcceptMode::Multishot)
+    if (direct_ && mode_ == tsunagi::AcceptMode::Multishot)
     {
         io_uring_prep_multishot_accept_direct(sqe, fd(), nullptr, nullptr, 0);
     }
@@ -43,7 +43,7 @@ void AcceptOperation::prepare(io_uring_sqe *sqe)
     {
         io_uring_prep_accept_direct(sqe, fd(), nullptr, nullptr, 0, IORING_FILE_INDEX_ALLOC);
     }
-    else if (mode_ == kagune::AcceptMode::Multishot)
+    else if (mode_ == tsunagi::AcceptMode::Multishot)
     {
         io_uring_prep_multishot_accept(sqe, fd(), nullptr, nullptr, SOCK_CLOEXEC);
     }
@@ -58,7 +58,7 @@ void AcceptOperation::prepare(io_uring_sqe *sqe)
  */
 void AcceptOperation::finish(int res, uint32_t)
 {
-    bool multishot_ended = !armed() && mode_ == kagune::AcceptMode::Multishot;
+    bool multishot_ended = !armed() && mode_ == tsunagi::AcceptMode::Multishot;
 
     // Kernel can end a multi shot accept at any time, keep accepting if the listener is still fine
     if (multishot_ended && (res >= 0 || res == -ECONNABORTED))

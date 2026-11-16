@@ -1,9 +1,9 @@
-#include "kagune/core/buffer_operation.hpp"
+#include "tsunagi/core/buffer_operation.hpp"
 
 /**
  * Usings
  */
-using BufferOperation = kagune::detail::BufferOperation;
+using BufferOperation = tsunagi::detail::BufferOperation;
 
 BufferOperation::BufferOperation(Loop &loop, int fd, bool fixed) : Operation(loop, fd, fixed), parked_(false)
 {

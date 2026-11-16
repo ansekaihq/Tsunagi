@@ -1,4 +1,4 @@
-#include "kagune/net/address.hpp"
+#include "tsunagi/net/address.hpp"
 
 #include <arpa/inet.h>
 
@@ -10,7 +10,7 @@
 /**
  * Usings
  */
-using Address = kagune::net::Address;
+using Address = tsunagi::net::Address;
 
 Address::Address() : v6_{}
 {
@@ -44,9 +44,9 @@ Address::Address(const sockaddr *addr, socklen_t size) : Address()
 /**
  * Get any address of a family
  */
-Address Address::any(kagune::IpMode mode, uint16_t port)
+Address Address::any(tsunagi::IpMode mode, uint16_t port)
 {
-    return mode == kagune::IpMode::V4 ? Address("0.0.0.0", port) : Address("::", port);
+    return mode == tsunagi::IpMode::V4 ? Address("0.0.0.0", port) : Address("::", port);
 }
 
 /**

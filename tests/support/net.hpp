@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace kagune::test
+namespace tsunagi::test
 {
     // Connected TCP sockets
     struct SocketPair
@@ -26,7 +26,7 @@ namespace kagune::test
     // Connect to a local TCP port over IPv6
     int connect_to_v6(uint16_t port);
 
-    // Create a connection without kagune
+    // Create a connection without tsunagi
     SocketPair socket_pair();
 
     // Write everything with blocking calls
@@ -40,4 +40,4 @@ namespace kagune::test
 
     // Get the same bytes for the same seed
     std::string random_bytes(std::size_t size, unsigned seed = 1);
-} // namespace kagune::test
+} // namespace tsunagi::test

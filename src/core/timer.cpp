@@ -1,4 +1,4 @@
-#include "kagune/core/timer.hpp"
+#include "tsunagi/core/timer.hpp"
 
 #include <cerrno>
 #include <utility>
@@ -6,10 +6,10 @@
 /**
  * Usings
  */
-using Timer = kagune::Timer;
-using TimerCallback = kagune::TimerCallback;
-using TimerMode = kagune::TimerMode;
-using TimerOperation = kagune::detail::TimerOperation;
+using Timer = tsunagi::Timer;
+using TimerCallback = tsunagi::TimerCallback;
+using TimerMode = tsunagi::TimerMode;
+using TimerOperation = tsunagi::detail::TimerOperation;
 using Clock = std::chrono::steady_clock;
 
 namespace
@@ -18,7 +18,7 @@ namespace
     class CallbackTimer : public TimerOperation
     {
     public:
-        CallbackTimer(kagune::Loop &loop, std::chrono::nanoseconds first, std::chrono::nanoseconds period, TimerMode mode, TimerCallback callback)
+        CallbackTimer(tsunagi::Loop &loop, std::chrono::nanoseconds first, std::chrono::nanoseconds period, TimerMode mode, TimerCallback callback)
             : TimerOperation(loop, first, period, mode), callback_(std::move(callback))
         {
         }

@@ -1,6 +1,6 @@
-#include "kagune/net/udp/udp_socket.hpp"
+#include "tsunagi/net/udp/udp_socket.hpp"
 
-#include "kagune/core/callback_operation.hpp"
+#include "tsunagi/core/callback_operation.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -13,31 +13,31 @@
 /**
  * Usings
  */
-using Operation = kagune::detail::Operation;
-using UdpSocket = kagune::net::udp::UdpSocket;
-using RecvOperation = kagune::net::udp::detail::RecvOperation;
-using RecvCallback = kagune::net::udp::RecvCallback;
-using RecvResult = kagune::net::udp::RecvResult;
-using SendCallback = kagune::net::udp::SendCallback;
-using CallbackRecv = kagune::detail::CallbackOperation<RecvOperation, RecvResult>;
+using Operation = tsunagi::detail::Operation;
+using UdpSocket = tsunagi::net::udp::UdpSocket;
+using RecvOperation = tsunagi::net::udp::detail::RecvOperation;
+using RecvCallback = tsunagi::net::udp::RecvCallback;
+using RecvResult = tsunagi::net::udp::RecvResult;
+using SendCallback = tsunagi::net::udp::SendCallback;
+using CallbackRecv = tsunagi::detail::CallbackOperation<RecvOperation, RecvResult>;
 
 /**
  * Bind an port
  */
-UdpSocket UdpSocket::bind(kagune::Loop &loop, uint16_t port, const kagune::BindOptions &options)
+UdpSocket UdpSocket::bind(tsunagi::Loop &loop, uint16_t port, const tsunagi::BindOptions &options)
 {
-    return open(loop, kagune::net::Address::any(options.ip_mode, port), options);
+    return open(loop, tsunagi::net::Address::any(options.ip_mode, port), options);
 }
 
-UdpSocket UdpSocket::bind(kagune::Loop &loop, std::string_view ip, uint16_t port, const kagune::BindOptions &options)
+UdpSocket UdpSocket::bind(tsunagi::Loop &loop, std::string_view ip, uint16_t port, const tsunagi::BindOptions &options)
 {
-    return open(loop, kagune::net::Address(ip, port), options);
+    return open(loop, tsunagi::net::Address(ip, port), options);
 }
 
 /**
  * Create the socket
  */
-UdpSocket UdpSocket::open(kagune::Loop &loop, const kagune::net::Address &address, const kagune::BindOptions &options)
+UdpSocket UdpSocket::open(tsunagi::Loop &loop, const tsunagi::net::Address &address, const tsunagi::BindOptions &options)
 {
     auto set_option = [](int fd, int level, int name, int value)
     {
@@ -59,10 +59,10 @@ UdpSocket UdpSocket::open(kagune::Loop &loop, const kagune::net::Address &addres
 
     if (address.v6())
     {
-        set_option(socket.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode != kagune::IpMode::Dual);
+        set_option(socket.fd(), IPPROTO_IPV6, IPV6_V6ONLY, options.ip_mode != tsunagi::IpMode::Dual);
     }
 
-    if (options.port_mode == kagune::PortMode::Shared)
+    if (options.port_mode == tsunagi::PortMode::Shared)
     {
         set_option(socket.fd(), SOL_SOCKET, SO_REUSEPORT, 1);
     }
@@ -83,7 +83,7 @@ UdpSocket::~UdpSocket()
 /**
  * Call the callback for received packets
  */
-void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
+void UdpSocket::on_recv(RecvCallback callback, tsunagi::RecvMode mode)
 {
     if (fd() == kInvalidFd)
     {
@@ -96,7 +96,7 @@ void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
     }
 
     // Multi shot needs its header at the start of a buffer, an incremental buffer can't give that
-    if (mode == kagune::RecvMode::Multishot && loop_->options().buffer_mode == kagune::BufferMode::Incremental)
+    if (mode == tsunagi::RecvMode::Multishot && loop_->options().buffer_mode == tsunagi::BufferMode::Incremental)
     {
         throw std::system_error(ENOTSUP, std::system_category(), "on_recv");
     }
@@ -108,18 +108,18 @@ void UdpSocket::on_recv(RecvCallback callback, kagune::RecvMode mode)
 /**
  * Send a packet
  */
-void UdpSocket::send_to(std::string_view data, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+void UdpSocket::send_to(std::string_view data, const tsunagi::net::Address &to, SendCallback callback, tsunagi::WriteMode mode)
 {
-    send_operation("send_to").send(data, kagune::Buffer(), to, std::move(callback), mode);
+    send_operation("send_to").send(data, tsunagi::Buffer(), to, std::move(callback), mode);
 }
 
-void UdpSocket::send_to(kagune::Buffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+void UdpSocket::send_to(tsunagi::Buffer buffer, const tsunagi::net::Address &to, SendCallback callback, tsunagi::WriteMode mode)
 {
     std::string_view data = buffer.data();
     send_operation("send_to").send(data, std::move(buffer), to, std::move(callback), mode);
 }
 
-void UdpSocket::send_to(kagune::WriteBuffer buffer, const kagune::net::Address &to, SendCallback callback, kagune::WriteMode mode)
+void UdpSocket::send_to(tsunagi::WriteBuffer buffer, const tsunagi::net::Address &to, SendCallback callback, tsunagi::WriteMode mode)
 {
     send_operation("send_to").send(std::move(buffer), to, std::move(callback), mode);
 }
@@ -127,7 +127,7 @@ void UdpSocket::send_to(kagune::WriteBuffer buffer, const kagune::net::Address &
 /**
  * Get the operation of sends
  */
-kagune::net::udp::detail::SendOperation &UdpSocket::send_operation(const char *name)
+tsunagi::net::udp::detail::SendOperation &UdpSocket::send_operation(const char *name)
 {
     if (fd() == kInvalidFd)
     {
@@ -160,7 +160,7 @@ void UdpSocket::set_write_limits(std::size_t high, std::size_t low)
     send_operation("set_write_limits").budget().set_limits(high, low);
 }
 
-void UdpSocket::on_drain(kagune::DrainCallback callback)
+void UdpSocket::on_drain(tsunagi::DrainCallback callback)
 {
     send_operation("on_drain").budget().on_drain(std::move(callback));
 }
@@ -178,7 +178,7 @@ void UdpSocket::close()
 /**
  * Get Protocol of this socket
  */
-kagune::Protocol UdpSocket::proto()
+tsunagi::Protocol UdpSocket::proto()
 {
-    return kagune::Protocol::Udp;
+    return tsunagi::Protocol::Udp;
 }

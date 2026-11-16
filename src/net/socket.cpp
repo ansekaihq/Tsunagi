@@ -1,4 +1,4 @@
-#include "kagune/net/socket.hpp"
+#include "tsunagi/net/socket.hpp"
 
 #include <unistd.h>
 
@@ -7,7 +7,7 @@
 /**
  * Usings
  */
-using Socket = kagune::net::Socket;
+using Socket = tsunagi::net::Socket;
 
 Socket::Socket() : fd_(kInvalidFd)
 {

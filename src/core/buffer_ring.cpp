@@ -1,4 +1,4 @@
-#include "kagune/core/buffer_ring.hpp"
+#include "tsunagi/core/buffer_ring.hpp"
 
 #include <algorithm>
 #include <system_error>
@@ -6,9 +6,9 @@
 /**
  * Usings
  */
-using Buffer = kagune::Buffer;
-using BufferRing = kagune::detail::BufferRing;
-using BufferWaiter = kagune::detail::BufferWaiter;
+using Buffer = tsunagi::Buffer;
+using BufferRing = tsunagi::detail::BufferRing;
+using BufferWaiter = tsunagi::detail::BufferWaiter;
 
 /**
  * Constants

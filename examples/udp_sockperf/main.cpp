@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -11,8 +11,8 @@
 
 using namespace std::chrono_literals;
 
-using kagune::net::udp::RecvResult;
-using kagune::net::udp::UdpSocket;
+using tsunagi::net::udp::RecvResult;
+using tsunagi::net::udp::UdpSocket;
 
 /**
  * Constants
@@ -33,7 +33,7 @@ std::atomic<uint64_t> g_packets{0};
 // Answers sockperf clients
 void worker(unsigned id)
 {
-    kagune::Loop loop({.entries = kEntries,
+    tsunagi::Loop loop({.entries = kEntries,
                        .buffer_count = kBufferCount,
                        .buffer_size = kBufferSize,
                        .write_small_count = 0,
@@ -41,7 +41,7 @@ void worker(unsigned id)
                        .write_large_count = 0,
                        .cpu = static_cast<int>(id)});
 
-    auto socket = UdpSocket::bind(loop, kPort, {.port_mode = kagune::PortMode::Shared});
+    auto socket = UdpSocket::bind(loop, kPort, {.port_mode = tsunagi::PortMode::Shared});
 
     uint64_t packets = 0;
 
@@ -72,7 +72,7 @@ void worker(unsigned id)
     });
 
     // Workers keep their own counter, a shared one would slow down every packet
-    kagune::Timer publish(loop);
+    tsunagi::Timer publish(loop);
 
     publish.every(100ms, [&]
     {
@@ -81,7 +81,7 @@ void worker(unsigned id)
     });
 
     // The first worker prints the total
-    kagune::Timer report(loop);
+    tsunagi::Timer report(loop);
 
     if (id == 0)
     {

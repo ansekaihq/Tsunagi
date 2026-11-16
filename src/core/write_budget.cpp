@@ -1,12 +1,12 @@
-#include "kagune/core/write_budget.hpp"
+#include "tsunagi/core/write_budget.hpp"
 
 #include <utility>
 
 /**
  * Usings
  */
-using WriteBudget = kagune::detail::WriteBudget;
-using DrainCallback = kagune::DrainCallback;
+using WriteBudget = tsunagi::detail::WriteBudget;
+using DrainCallback = tsunagi::DrainCallback;
 
 /**
  * Set the limits

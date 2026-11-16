@@ -19,7 +19,7 @@ namespace
     struct Test
     {
         const char *name;
-        kagune::test::TestFunction function;
+        tsunagi::test::TestFunction function;
     };
 
     struct Skipped
@@ -39,7 +39,7 @@ namespace
     {
         for (int retry = 0; retry < kFdRetries; retry++)
         {
-            if (kagune::test::open_fds() == before)
+            if (tsunagi::test::open_fds() == before)
             {
                 return true;
             }
@@ -51,12 +51,12 @@ namespace
     }
 } // namespace
 
-kagune::test::Registration::Registration(const char *name, TestFunction function)
+tsunagi::test::Registration::Registration(const char *name, TestFunction function)
 {
     tests().push_back({name, function});
 }
 
-void kagune::test::skip(const char *reason)
+void tsunagi::test::skip(const char *reason)
 {
     throw Skipped{reason};
 }
@@ -71,7 +71,7 @@ int main(int argc, char **argv)
             continue;
         }
 
-        int before = kagune::test::open_fds();
+        int before = tsunagi::test::open_fds();
 
         try
         {
@@ -83,7 +83,7 @@ int main(int argc, char **argv)
             continue;
         }
 
-        KAGUNE_CHECK(fds_are_back(before));
+        TSUNAGI_CHECK(fds_are_back(before));
 
         std::cout << "ok   " << test.name << std::endl;
     }

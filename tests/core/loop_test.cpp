@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -11,13 +11,13 @@
 #include <thread>
 #include <vector>
 
-using kagune::Loop;
-using kagune::LoopOptions;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
 
 namespace
 {
     // Completion that counts its CQEs and calls a function
-    class TestCompletion : public kagune::detail::Completion
+    class TestCompletion : public tsunagi::detail::Completion
     {
     public:
         void complete(int res, uint32_t flags) override
@@ -39,7 +39,7 @@ namespace
     {
         Pipe()
         {
-            KAGUNE_CHECK(::pipe(fds) == 0);
+            TSUNAGI_CHECK(::pipe(fds) == 0);
         }
 
         ~Pipe()
@@ -57,7 +57,7 @@ namespace
     }
 } // namespace
 
-KAGUNE_TEST(empty_run_returns)
+TSUNAGI_TEST(empty_run_returns)
 {
     Loop loop(small_loop());
 
@@ -65,7 +65,7 @@ KAGUNE_TEST(empty_run_returns)
     loop.wait();
 }
 
-KAGUNE_TEST(ticks_run_in_order)
+TSUNAGI_TEST(ticks_run_in_order)
 {
     Loop loop(small_loop());
     std::vector<int> order;
@@ -79,10 +79,10 @@ KAGUNE_TEST(ticks_run_in_order)
 
     loop.run();
 
-    KAGUNE_CHECK((order == std::vector<int>{1, 2, 3}));
+    TSUNAGI_CHECK((order == std::vector<int>{1, 2, 3}));
 }
 
-KAGUNE_TEST(completion_is_dispatched)
+TSUNAGI_TEST(completion_is_dispatched)
 {
     Loop loop(small_loop());
     TestCompletion completion;
@@ -90,10 +90,10 @@ KAGUNE_TEST(completion_is_dispatched)
     io_uring_prep_nop(loop.get_sqe(&completion));
     loop.run();
 
-    KAGUNE_CHECK(completion.calls == 1);
+    TSUNAGI_CHECK(completion.calls == 1);
 }
 
-KAGUNE_TEST(full_queue_is_submitted)
+TSUNAGI_TEST(full_queue_is_submitted)
 {
     Loop loop(small_loop(8));
     TestCompletion completion;
@@ -105,10 +105,10 @@ KAGUNE_TEST(full_queue_is_submitted)
 
     loop.run();
 
-    KAGUNE_CHECK(completion.calls == 5000);
+    TSUNAGI_CHECK(completion.calls == 5000);
 }
 
-KAGUNE_TEST(completion_can_rearm)
+TSUNAGI_TEST(completion_can_rearm)
 {
     Loop loop(small_loop());
     TestCompletion completion;
@@ -124,10 +124,10 @@ KAGUNE_TEST(completion_can_rearm)
     io_uring_prep_nop(loop.get_sqe(&completion));
     loop.run();
 
-    KAGUNE_CHECK(completion.calls == 1000);
+    TSUNAGI_CHECK(completion.calls == 1000);
 }
 
-KAGUNE_TEST(multishot_counts_pending_until_cancel)
+TSUNAGI_TEST(multishot_counts_pending_until_cancel)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -142,11 +142,11 @@ KAGUNE_TEST(multishot_counts_pending_until_cancel)
             return;
         }
 
-        KAGUNE_CHECK(::read(pipe.fds[0], &byte, 1) == 1);
+        TSUNAGI_CHECK(::read(pipe.fds[0], &byte, 1) == 1);
 
         if (++events < 3)
         {
-            KAGUNE_CHECK(::write(pipe.fds[1], "x", 1) == 1);
+            TSUNAGI_CHECK(::write(pipe.fds[1], "x", 1) == 1);
         }
         else
         {
@@ -155,15 +155,15 @@ KAGUNE_TEST(multishot_counts_pending_until_cancel)
     };
 
     io_uring_prep_poll_multishot(loop.get_sqe(&poll), pipe.fds[0], POLLIN);
-    KAGUNE_CHECK(::write(pipe.fds[1], "x", 1) == 1);
+    TSUNAGI_CHECK(::write(pipe.fds[1], "x", 1) == 1);
 
     loop.run();
 
-    KAGUNE_CHECK(events == 3);
-    KAGUNE_CHECK(poll.calls == 4);
+    TSUNAGI_CHECK(events == 3);
+    TSUNAGI_CHECK(poll.calls == 4);
 }
 
-KAGUNE_TEST(stop_in_completion_leaves_pending)
+TSUNAGI_TEST(stop_in_completion_leaves_pending)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -178,11 +178,11 @@ KAGUNE_TEST(stop_in_completion_leaves_pending)
 
     loop.run();
 
-    KAGUNE_CHECK(nop.calls == 1);
-    KAGUNE_CHECK(read.calls == 0);
+    TSUNAGI_CHECK(nop.calls == 1);
+    TSUNAGI_CHECK(read.calls == 0);
 }
 
-KAGUNE_TEST(stop_in_tick_does_not_block)
+TSUNAGI_TEST(stop_in_tick_does_not_block)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -194,10 +194,10 @@ KAGUNE_TEST(stop_in_tick_does_not_block)
 
     loop.run();
 
-    KAGUNE_CHECK(read.calls == 0);
+    TSUNAGI_CHECK(read.calls == 0);
 }
 
-KAGUNE_TEST(exception_does_not_dispatch_twice)
+TSUNAGI_TEST(exception_does_not_dispatch_twice)
 {
     Loop loop(small_loop());
     TestCompletion first;
@@ -220,12 +220,12 @@ KAGUNE_TEST(exception_does_not_dispatch_twice)
 
     loop.run();
 
-    KAGUNE_CHECK(thrown);
-    KAGUNE_CHECK(first.calls == 1);
-    KAGUNE_CHECK(second.calls == 1);
+    TSUNAGI_CHECK(thrown);
+    TSUNAGI_CHECK(first.calls == 1);
+    TSUNAGI_CHECK(second.calls == 1);
 }
 
-KAGUNE_TEST(exception_in_tick_keeps_the_rest)
+TSUNAGI_TEST(exception_in_tick_keeps_the_rest)
 {
     Loop loop(small_loop());
     int count = 0;
@@ -243,10 +243,10 @@ KAGUNE_TEST(exception_in_tick_keeps_the_rest)
 
     loop.run();
 
-    KAGUNE_CHECK(count == 1);
+    TSUNAGI_CHECK(count == 1);
 }
 
-KAGUNE_TEST(ticks_do_not_starve_io)
+TSUNAGI_TEST(ticks_do_not_starve_io)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -262,16 +262,16 @@ KAGUNE_TEST(ticks_do_not_starve_io)
     std::thread writer([&]
     {
         ::usleep(50000);
-        KAGUNE_CHECK(::write(pipe.fds[1], "x", 1) == 1);
+        TSUNAGI_CHECK(::write(pipe.fds[1], "x", 1) == 1);
     });
 
     loop.run();
     writer.join();
 
-    KAGUNE_CHECK(read.calls == 1);
+    TSUNAGI_CHECK(read.calls == 1);
 }
 
-KAGUNE_TEST(blocked_loop_wakes_for_io)
+TSUNAGI_TEST(blocked_loop_wakes_for_io)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -283,16 +283,16 @@ KAGUNE_TEST(blocked_loop_wakes_for_io)
     std::thread writer([&]
     {
         ::usleep(50000);
-        KAGUNE_CHECK(::write(pipe.fds[1], "x", 1) == 1);
+        TSUNAGI_CHECK(::write(pipe.fds[1], "x", 1) == 1);
     });
 
     loop.run();
     writer.join();
 
-    KAGUNE_CHECK(byte == 'x');
+    TSUNAGI_CHECK(byte == 'x');
 }
 
-KAGUNE_TEST(other_thread_is_rejected)
+TSUNAGI_TEST(other_thread_is_rejected)
 {
     Loop loop(small_loop());
     TestCompletion completion;
@@ -314,25 +314,25 @@ KAGUNE_TEST(other_thread_is_rejected)
 
     other.join();
 
-    KAGUNE_CHECK(thrown);
+    TSUNAGI_CHECK(thrown);
 }
 
-KAGUNE_TEST(cpu_option_pins_the_thread)
+TSUNAGI_TEST(cpu_option_pins_the_thread)
 {
     std::thread other([]
     {
         Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .cpu = 0});
 
         cpu_set_t cpus;
-        KAGUNE_CHECK(::sched_getaffinity(0, sizeof(cpus), &cpus) == 0);
-        KAGUNE_CHECK(CPU_COUNT(&cpus) == 1);
-        KAGUNE_CHECK(CPU_ISSET(0, &cpus));
+        TSUNAGI_CHECK(::sched_getaffinity(0, sizeof(cpus), &cpus) == 0);
+        TSUNAGI_CHECK(CPU_COUNT(&cpus) == 1);
+        TSUNAGI_CHECK(CPU_ISSET(0, &cpus));
     });
 
     other.join();
 }
 
-KAGUNE_TEST(post_runs_on_the_loop_thread)
+TSUNAGI_TEST(post_runs_on_the_loop_thread)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -357,10 +357,10 @@ KAGUNE_TEST(post_runs_on_the_loop_thread)
     loop.run();
     other.join();
 
-    KAGUNE_CHECK(ran_on == std::this_thread::get_id());
+    TSUNAGI_CHECK(ran_on == std::this_thread::get_id());
 }
 
-KAGUNE_TEST(posts_keep_their_order)
+TSUNAGI_TEST(posts_keep_their_order)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -389,15 +389,15 @@ KAGUNE_TEST(posts_keep_their_order)
     loop.run();
     other.join();
 
-    KAGUNE_CHECK(order.size() == 10000);
+    TSUNAGI_CHECK(order.size() == 10000);
 
     for (int index = 0; index < 10000; index++)
     {
-        KAGUNE_CHECK(order[index] == index);
+        TSUNAGI_CHECK(order[index] == index);
     }
 }
 
-KAGUNE_TEST(post_can_come_before_run)
+TSUNAGI_TEST(post_can_come_before_run)
 {
     Pipe pipe;
     Loop loop(small_loop());
@@ -415,10 +415,10 @@ KAGUNE_TEST(post_can_come_before_run)
 
     loop.run();
 
-    KAGUNE_CHECK(count == 1);
+    TSUNAGI_CHECK(count == 1);
 }
 
-KAGUNE_TEST(post_does_not_keep_run_alive)
+TSUNAGI_TEST(post_does_not_keep_run_alive)
 {
     Loop loop(small_loop());
 
@@ -426,10 +426,10 @@ KAGUNE_TEST(post_does_not_keep_run_alive)
     loop.wait();
 }
 
-KAGUNE_TEST(post_works_with_sqpoll)
+TSUNAGI_TEST(post_works_with_sqpoll)
 {
     Pipe pipe;
-    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .submit_mode = kagune::SubmitMode::Sqpoll});
+    Loop loop({.entries = 64, .buffer_count = 16, .buffer_size = 2048, .submit_mode = tsunagi::SubmitMode::Sqpoll});
     TestCompletion read;
     char byte;
     int count = 0;
@@ -450,5 +450,5 @@ KAGUNE_TEST(post_works_with_sqpoll)
     loop.run();
     other.join();
 
-    KAGUNE_CHECK(count == 1);
+    TSUNAGI_CHECK(count == 1);
 }

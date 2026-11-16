@@ -1,4 +1,4 @@
-#include "kagune/core/write_pool.hpp"
+#include "tsunagi/core/write_pool.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -8,9 +8,9 @@
 /**
  * Usings
  */
-using WriteBuffer = kagune::WriteBuffer;
-using WritePool = kagune::detail::WritePool;
-using WriteStats = kagune::WriteStats;
+using WriteBuffer = tsunagi::WriteBuffer;
+using WritePool = tsunagi::detail::WritePool;
+using WriteStats = tsunagi::WriteStats;
 
 /**
  * Constants
@@ -20,11 +20,11 @@ constexpr int kHeapClass = -1;
 namespace
 {
     // Total size of the slots
-    std::size_t region_size(const kagune::LoopOptions &options)
+    std::size_t region_size(const tsunagi::LoopOptions &options)
     {
-        return options.write_small_count * kagune::kWriteSmallSize +
-               options.write_medium_count * kagune::kWriteMediumSize +
-               options.write_large_count * kagune::kWriteLargeSize;
+        return options.write_small_count * tsunagi::kWriteSmallSize +
+               options.write_medium_count * tsunagi::kWriteMediumSize +
+               options.write_large_count * tsunagi::kWriteLargeSize;
     }
 } // namespace
 

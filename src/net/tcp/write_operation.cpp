@@ -1,6 +1,6 @@
-#include "kagune/net/tcp/write_operation.hpp"
+#include "tsunagi/net/tcp/write_operation.hpp"
 
-#include "kagune/core/loop.hpp"
+#include "tsunagi/core/loop.hpp"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -14,15 +14,15 @@
 /**
  * Usings
  */
-using WriteOperation = kagune::net::tcp::detail::WriteOperation;
-using WriteCallback = kagune::net::tcp::WriteCallback;
+using WriteOperation = tsunagi::net::tcp::detail::WriteOperation;
+using WriteCallback = tsunagi::net::tcp::WriteCallback;
 
 /**
  * Constants
  */
 constexpr std::size_t kPipeSize = 1024 * 1024; // Most that a pipe takes without privileges by default
 
-WriteOperation::WriteOperation(kagune::Loop &loop, int fd, bool fixed)
+WriteOperation::WriteOperation(tsunagi::Loop &loop, int fd, bool fixed)
     : Operation(loop, fd, fixed), sent_(0), in_flight_(0), pipe_{-1, -1}, piped_(0), msg_{}
 {
 }
@@ -44,16 +44,16 @@ WriteOperation::~WriteOperation()
 /**
  * Add to the queue
  */
-void WriteOperation::write(std::string_view data, kagune::Buffer owner, WriteCallback callback, kagune::WriteMode mode)
+void WriteOperation::write(std::string_view data, tsunagi::Buffer owner, WriteCallback callback, tsunagi::WriteMode mode)
 {
     enqueue({Kind::Data, data, std::move(owner), mode, 0, std::move(callback)}, data.size());
 }
 
-void WriteOperation::write(kagune::WriteBuffer buffer, WriteCallback callback, kagune::WriteMode mode)
+void WriteOperation::write(tsunagi::WriteBuffer buffer, WriteCallback callback, tsunagi::WriteMode mode)
 {
     std::string_view data = buffer.view();
 
-    PendingWrite pending{Kind::Data, data, kagune::Buffer(), mode, 0, std::move(callback)};
+    PendingWrite pending{Kind::Data, data, tsunagi::Buffer(), mode, 0, std::move(callback)};
     pending.write_owner = std::move(buffer);
 
     enqueue(std::move(pending), data.size());
@@ -84,7 +84,7 @@ void WriteOperation::send_file(int file_fd, bool owned, std::size_t offset, std:
         ::fcntl(pipe_[0], F_SETPIPE_SZ, kPipeSize);
     }
 
-    PendingWrite pending{Kind::File, {}, kagune::Buffer(), kagune::WriteMode::Normal, 0, std::move(callback)};
+    PendingWrite pending{Kind::File, {}, tsunagi::Buffer(), tsunagi::WriteMode::Normal, 0, std::move(callback)};
     pending.file_fd = file_fd;
     pending.file_owned = owned;
     pending.file_start = offset;
@@ -98,13 +98,13 @@ void WriteOperation::send_file(int file_fd, bool owned, std::size_t offset, std:
  */
 void WriteOperation::shutdown(WriteCallback callback)
 {
-    enqueue({Kind::Shutdown, {}, kagune::Buffer(), kagune::WriteMode::Normal, 0, std::move(callback)}, 0);
+    enqueue({Kind::Shutdown, {}, tsunagi::Buffer(), tsunagi::WriteMode::Normal, 0, std::move(callback)}, 0);
 }
 
 /**
  * Get the counter of queued bytes
  */
-kagune::detail::WriteBudget &WriteOperation::budget()
+tsunagi::detail::WriteBudget &WriteOperation::budget()
 {
     return budget_;
 }
@@ -150,10 +150,10 @@ void WriteOperation::prepare(io_uring_sqe *sqe)
 
     switch (pending.mode)
     {
-    case kagune::WriteMode::Coalesced:
+    case tsunagi::WriteMode::Coalesced:
         prepare_coalesced(sqe);
         break;
-    case kagune::WriteMode::ZctxFixed:
+    case tsunagi::WriteMode::ZctxFixed:
         // Only the registered memory has an index, the rest pins its pages like Zctx
         if (index >= 0)
         {
@@ -161,10 +161,10 @@ void WriteOperation::prepare(io_uring_sqe *sqe)
             break;
         }
         [[fallthrough]];
-    case kagune::WriteMode::Zctx:
+    case tsunagi::WriteMode::Zctx:
         io_uring_prep_send_zc(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL, 0);
         break;
-    case kagune::WriteMode::Normal:
+    case tsunagi::WriteMode::Normal:
         io_uring_prep_send(sqe, fd(), rest.data(), rest.size(), MSG_NOSIGNAL);
         break;
     }
@@ -206,7 +206,7 @@ void WriteOperation::prepare_coalesced(io_uring_sqe *sqe)
 
     for (const PendingWrite &pending : writes_)
     {
-        if (pending.kind != Kind::Data || pending.mode != kagune::WriteMode::Coalesced || in_flight_ == kMaxCoalesced)
+        if (pending.kind != Kind::Data || pending.mode != tsunagi::WriteMode::Coalesced || in_flight_ == kMaxCoalesced)
         {
             break;
         }
@@ -238,10 +238,10 @@ void WriteOperation::finish(int res, uint32_t flags)
     PendingWrite &pending = writes_.front();
 
     // Zero copy needs locked memory and the budget of the user can run out, a normal send doesn't care about it
-    bool zero_copy = pending.mode == kagune::WriteMode::Zctx || pending.mode == kagune::WriteMode::ZctxFixed;
+    bool zero_copy = pending.mode == tsunagi::WriteMode::Zctx || pending.mode == tsunagi::WriteMode::ZctxFixed;
     if (zero_copy && (res == -ENOMEM || res == -ENOBUFS))
     {
-        pending.mode = kagune::WriteMode::Normal;
+        pending.mode = tsunagi::WriteMode::Normal;
         arm();
         return;
     }
@@ -268,7 +268,7 @@ void WriteOperation::advance_file(int res)
     }
 
     PendingWrite &pending = writes_.front();
-    kagune::DrainCallback drain;
+    tsunagi::DrainCallback drain;
 
     if (piped_ == 0 && res > 0)
     {
@@ -376,7 +376,7 @@ void WriteOperation::advance(int res)
         writes_.pop_front();
     }
 
-    kagune::DrainCallback drain = budget_.remove(res);
+    tsunagi::DrainCallback drain = budget_.remove(res);
 
     if (!writes_.empty())
     {

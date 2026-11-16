@@ -1,11 +1,11 @@
-#include "kagune/core/operation.hpp"
+#include "tsunagi/core/operation.hpp"
 
 #include <utility>
 
 /**
  * Usings
  */
-using Operation = kagune::detail::Operation;
+using Operation = tsunagi::detail::Operation;
 
 Operation::Operation(Loop &loop, int fd, bool fixed) : loop_(&loop), fd_(fd), fixed_(fixed), armed_(false), cancelled_(false)
 {
@@ -93,5 +93,5 @@ void Operation::complete(int res, uint32_t flags)
 /**
  * Getters
  */
-kagune::Loop &Operation::loop() const { return *loop_; }
+tsunagi::Loop &Operation::loop() const { return *loop_; }
 int Operation::fd() const { return fd_; }

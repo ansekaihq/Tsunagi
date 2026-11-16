@@ -1,4 +1,4 @@
-#include "kagune/kagune.hpp"
+#include "tsunagi/tsunagi.hpp"
 #include "support/test.hpp"
 
 #include <fcntl.h>
@@ -11,14 +11,14 @@
 #include <thread>
 #include <vector>
 
-using kagune::Loop;
-using kagune::LoopOptions;
-using kagune::fs::DoneResult;
-using kagune::fs::File;
-using kagune::fs::IoResult;
-using kagune::fs::OpenOptions;
-using kagune::fs::OpenResult;
-using kagune::fs::StatusResult;
+using tsunagi::Loop;
+using tsunagi::LoopOptions;
+using tsunagi::fs::DoneResult;
+using tsunagi::fs::File;
+using tsunagi::fs::IoResult;
+using tsunagi::fs::OpenOptions;
+using tsunagi::fs::OpenResult;
+using tsunagi::fs::StatusResult;
 
 namespace
 {
@@ -30,8 +30,8 @@ namespace
     public:
         TempFolder()
         {
-            char pattern[] = "/tmp/kagune_fs_XXXXXX";
-            KAGUNE_CHECK(::mkdtemp(pattern) != nullptr);
+            char pattern[] = "/tmp/tsunagi_fs_XXXXXX";
+            TSUNAGI_CHECK(::mkdtemp(pattern) != nullptr);
             path_ = pattern;
         }
 
@@ -67,18 +67,18 @@ namespace
 
         File::open(loop, path, options, [&](OpenResult result)
         {
-            KAGUNE_CHECK(result.has_value());
+            TSUNAGI_CHECK(result.has_value());
             opened.emplace(std::move(*result));
         });
 
         loop.run();
-        KAGUNE_CHECK(opened.has_value());
+        TSUNAGI_CHECK(opened.has_value());
 
         return std::move(*opened);
     }
 } // namespace
 
-KAGUNE_TEST(write_then_read_back)
+TSUNAGI_TEST(write_then_read_back)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -89,28 +89,28 @@ KAGUNE_TEST(write_then_read_back)
 
     file.write(0, data, [&](IoResult written)
     {
-        KAGUNE_CHECK(written.has_value() && *written == data.size());
+        TSUNAGI_CHECK(written.has_value() && *written == data.size());
 
         file.sync([&](DoneResult done)
         {
-            KAGUNE_CHECK(done.has_value());
+            TSUNAGI_CHECK(done.has_value());
             synced = true;
 
             file.read(0, back, [&](IoResult read)
             {
-                KAGUNE_CHECK(read.has_value() && *read == data.size());
+                TSUNAGI_CHECK(read.has_value() && *read == data.size());
             });
         });
     });
 
     loop.run();
 
-    KAGUNE_CHECK(synced);
-    KAGUNE_CHECK(back == data);
-    KAGUNE_CHECK(file.pending() == 0);
+    TSUNAGI_CHECK(synced);
+    TSUNAGI_CHECK(back == data);
+    TSUNAGI_CHECK(file.pending() == 0);
 }
 
-KAGUNE_TEST(read_stops_at_the_end)
+TSUNAGI_TEST(read_stops_at_the_end)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -124,15 +124,15 @@ KAGUNE_TEST(read_stops_at_the_end)
     file.read(2, buffer, [&](IoResult read) { count = *read; });
     loop.run();
 
-    KAGUNE_CHECK(count == 3 && buffer.substr(0, 3) == "llo");
+    TSUNAGI_CHECK(count == 3 && buffer.substr(0, 3) == "llo");
 
     file.read(50, buffer, [&](IoResult read) { count = *read; });
     loop.run();
 
-    KAGUNE_CHECK(count == 0);
+    TSUNAGI_CHECK(count == 0);
 }
 
-KAGUNE_TEST(many_writes_at_once_land_at_their_offsets)
+TSUNAGI_TEST(many_writes_at_once_land_at_their_offsets)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -150,36 +150,36 @@ KAGUNE_TEST(many_writes_at_once_land_at_their_offsets)
     {
         file.write(static_cast<uint64_t>(index) * 65536, parts[index], [&](IoResult written)
         {
-            KAGUNE_CHECK(written.has_value() && *written == 65536);
+            TSUNAGI_CHECK(written.has_value() && *written == 65536);
             finished++;
         });
     }
 
     loop.run();
-    KAGUNE_CHECK(finished == 32);
+    TSUNAGI_CHECK(finished == 32);
 
     std::string back(32 * 65536, '\0');
 
-    file.read(0, back, [&](IoResult read) { KAGUNE_CHECK(*read == back.size()); });
+    file.read(0, back, [&](IoResult read) { TSUNAGI_CHECK(*read == back.size()); });
     loop.run();
 
     for (int index = 0; index < 32; index++)
     {
-        KAGUNE_CHECK(back.substr(static_cast<std::size_t>(index) * 65536, 65536) == parts[index]);
+        TSUNAGI_CHECK(back.substr(static_cast<std::size_t>(index) * 65536, 65536) == parts[index]);
     }
 }
 
-KAGUNE_TEST(a_pool_buffer_lives_until_the_write_ends)
+TSUNAGI_TEST(a_pool_buffer_lives_until_the_write_ends)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
     File file = open_now(loop, folder / "a", {.read = true, .write = true, .create = true});
     auto buffer = loop.allocate(4096);
 
-    KAGUNE_CHECK(buffer.has_value());
+    TSUNAGI_CHECK(buffer.has_value());
     buffer->append(pattern(4096, 3));
 
-    file.write(10, std::move(*buffer), [&](IoResult written) { KAGUNE_CHECK(*written == 4096); });
+    file.write(10, std::move(*buffer), [&](IoResult written) { TSUNAGI_CHECK(*written == 4096); });
     loop.run();
 
     std::string back(4096, '\0');
@@ -187,10 +187,10 @@ KAGUNE_TEST(a_pool_buffer_lives_until_the_write_ends)
     file.read(10, back, [&](IoResult) {});
     loop.run();
 
-    KAGUNE_CHECK(back == pattern(4096, 3));
+    TSUNAGI_CHECK(back == pattern(4096, 3));
 }
 
-KAGUNE_TEST(errors_come_back_as_codes)
+TSUNAGI_TEST(errors_come_back_as_codes)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -205,8 +205,8 @@ KAGUNE_TEST(errors_come_back_as_codes)
     File::open(loop, folder / "a", {.write = true, .create = true, .exclusive = true}, [&](OpenResult result) { exists = result.error(); });
     loop.run();
 
-    KAGUNE_CHECK(missing == std::errc::no_such_file_or_directory);
-    KAGUNE_CHECK(exists == std::errc::file_exists);
+    TSUNAGI_CHECK(missing == std::errc::no_such_file_or_directory);
+    TSUNAGI_CHECK(exists == std::errc::file_exists);
 
     File reader = open_now(loop, folder / "a", {.read = true});
     std::error_code denied;
@@ -214,18 +214,18 @@ KAGUNE_TEST(errors_come_back_as_codes)
     reader.write(0, "x", [&](IoResult written) { denied = written.error(); });
     loop.run();
 
-    KAGUNE_CHECK(denied == std::errc::bad_file_descriptor);
+    TSUNAGI_CHECK(denied == std::errc::bad_file_descriptor);
 }
 
-KAGUNE_TEST(paths_can_be_made_renamed_and_removed)
+TSUNAGI_TEST(paths_can_be_made_renamed_and_removed)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
     int steps = 0;
 
-    kagune::fs::make_directory(loop, folder / "data", [&](DoneResult done)
+    tsunagi::fs::make_directory(loop, folder / "data", [&](DoneResult done)
     {
-        KAGUNE_CHECK(done.has_value());
+        TSUNAGI_CHECK(done.has_value());
         steps++;
     });
     loop.run();
@@ -235,39 +235,39 @@ KAGUNE_TEST(paths_can_be_made_renamed_and_removed)
     file.write(0, "twelve bytes", [&](IoResult) {});
     loop.run();
 
-    kagune::fs::rename(loop, folder / "data/new", folder / "data/final", [&](DoneResult done)
+    tsunagi::fs::rename(loop, folder / "data/new", folder / "data/final", [&](DoneResult done)
     {
-        KAGUNE_CHECK(done.has_value());
+        TSUNAGI_CHECK(done.has_value());
 
-        kagune::fs::status(loop, folder / "data/final", [&](StatusResult status)
+        tsunagi::fs::status(loop, folder / "data/final", [&](StatusResult status)
         {
-            KAGUNE_CHECK(status.has_value() && status->size == 12 && !status->directory);
+            TSUNAGI_CHECK(status.has_value() && status->size == 12 && !status->directory);
             steps++;
         });
     });
     loop.run();
 
-    kagune::fs::status(loop, folder / "data", [&](StatusResult status) { KAGUNE_CHECK(status->directory); });
-    kagune::fs::status(loop, folder / "data/new", [&](StatusResult status) { KAGUNE_CHECK(status.error() == std::errc::no_such_file_or_directory); });
+    tsunagi::fs::status(loop, folder / "data", [&](StatusResult status) { TSUNAGI_CHECK(status->directory); });
+    tsunagi::fs::status(loop, folder / "data/new", [&](StatusResult status) { TSUNAGI_CHECK(status.error() == std::errc::no_such_file_or_directory); });
     loop.run();
 
-    kagune::fs::remove(loop, folder / "data/final", [&](DoneResult done)
+    tsunagi::fs::remove(loop, folder / "data/final", [&](DoneResult done)
     {
-        KAGUNE_CHECK(done.has_value());
+        TSUNAGI_CHECK(done.has_value());
 
-        kagune::fs::remove(loop, folder / "data", [&](DoneResult gone)
+        tsunagi::fs::remove(loop, folder / "data", [&](DoneResult gone)
         {
-            KAGUNE_CHECK(gone.has_value());
+            TSUNAGI_CHECK(gone.has_value());
             steps++;
         }, true);
     });
     loop.run();
 
-    KAGUNE_CHECK(steps == 3);
-    KAGUNE_CHECK(!std::filesystem::exists(folder / "data"));
+    TSUNAGI_CHECK(steps == 3);
+    TSUNAGI_CHECK(!std::filesystem::exists(folder / "data"));
 }
 
-KAGUNE_TEST(a_folder_can_be_synced)
+TSUNAGI_TEST(a_folder_can_be_synced)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -276,15 +276,15 @@ KAGUNE_TEST(a_folder_can_be_synced)
 
     directory.sync([&](DoneResult done)
     {
-        KAGUNE_CHECK(done.has_value());
+        TSUNAGI_CHECK(done.has_value());
         synced = true;
     }, false);
     loop.run();
 
-    KAGUNE_CHECK(synced);
+    TSUNAGI_CHECK(synced);
 }
 
-KAGUNE_TEST(a_dropped_file_stops_its_calls_safely)
+TSUNAGI_TEST(a_dropped_file_stops_its_calls_safely)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -303,10 +303,10 @@ KAGUNE_TEST(a_dropped_file_stops_its_calls_safely)
 
     loop.run();
 
-    KAGUNE_CHECK(!called);
+    TSUNAGI_CHECK(!called);
 }
 
-KAGUNE_TEST(a_callback_can_drop_its_own_file)
+TSUNAGI_TEST(a_callback_can_drop_its_own_file)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -321,10 +321,10 @@ KAGUNE_TEST(a_callback_can_drop_its_own_file)
     file->sync([&](DoneResult) { calls++; });
     loop.run();
 
-    KAGUNE_CHECK(calls == 1 && !file);
+    TSUNAGI_CHECK(calls == 1 && !file);
 }
 
-KAGUNE_TEST(a_moved_file_keeps_working)
+TSUNAGI_TEST(a_moved_file_keeps_working)
 {
     TempFolder folder;
     Loop loop(kSmallLoop);
@@ -337,10 +337,10 @@ KAGUNE_TEST(a_moved_file_keeps_working)
 
     loop.run();
 
-    KAGUNE_CHECK(written == 5 && first.fd() == -1 && second.fd() >= 0 && second.pending() == 0);
+    TSUNAGI_CHECK(written == 5 && first.fd() == -1 && second.fd() >= 0 && second.pending() == 0);
 }
 
-KAGUNE_TEST(two_loops_share_one_file)
+TSUNAGI_TEST(two_loops_share_one_file)
 {
     TempFolder folder;
     Loop owner_loop(kSmallLoop);
@@ -366,9 +366,9 @@ KAGUNE_TEST(two_loops_share_one_file)
 
     std::string back(8192, '\0');
 
-    owner.read(0, back, [&](IoResult read) { KAGUNE_CHECK(*read == back.size()); });
+    owner.read(0, back, [&](IoResult read) { TSUNAGI_CHECK(*read == back.size()); });
     owner_loop.run();
 
-    KAGUNE_CHECK(written == 4096 && back == first + second);
-    KAGUNE_CHECK(::fcntl(owner.fd(), F_GETFD) >= 0);
+    TSUNAGI_CHECK(written == 4096 && back == first + second);
+    TSUNAGI_CHECK(::fcntl(owner.fd(), F_GETFD) >= 0);
 }

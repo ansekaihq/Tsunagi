@@ -1,14 +1,14 @@
-#include "kagune/core/buffer.hpp"
+#include "tsunagi/core/buffer.hpp"
 
-#include "kagune/core/buffer_ring.hpp"
+#include "tsunagi/core/buffer_ring.hpp"
 
 #include <utility>
 
 /**
  * Usings
  */
-using Buffer = kagune::Buffer;
-using BufferRing = kagune::detail::BufferRing;
+using Buffer = tsunagi::Buffer;
+using BufferRing = tsunagi::detail::BufferRing;
 
 Buffer::Buffer() : ring_(nullptr), id_(0), size_(0), offset_(0)
 {
