@@ -217,8 +217,9 @@ TSUNAGI_TEST(hugetlb_mode_uses_huge_pages)
     }
     catch (const std::system_error &error)
     {
-        TSUNAGI_CHECK(error.code().value() == ENOMEM);
-        tsunagi::test::skip("huge page pool is empty");
+        // An empty pool says ENOMEM, a kernel built without hugetlbfs says EINVAL
+        TSUNAGI_CHECK(error.code().value() == ENOMEM || error.code().value() == EINVAL);
+        tsunagi::test::skip(error.code().value() == ENOMEM ? "huge page pool is empty" : "the kernel has no huge pages");
     }
 }
 
@@ -241,7 +242,8 @@ TSUNAGI_TEST(hugetlb_mode_fails_above_the_pool)
     }
     catch (const std::system_error &error)
     {
-        TSUNAGI_CHECK(error.code().value() == ENOMEM);
+        // A kernel without hugetlbfs refuses every size with EINVAL
+        TSUNAGI_CHECK(error.code().value() == ENOMEM || error.code().value() == EINVAL);
     }
 
     options.huge_page_mode = HugePageMode::Auto;
