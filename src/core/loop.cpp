@@ -3,6 +3,7 @@
 #include "tsunagi/core/buffer_ring.hpp"
 
 #include <sched.h>
+#include <sys/socket.h>
 #include <sys/eventfd.h>
 #include <sys/uio.h>
 
@@ -337,8 +338,20 @@ void Loop::cancel(Completion *completion)
 /**
  * Close a direct descriptor
  */
-void Loop::close_fixed(int index)
+void Loop::close_fixed(int index, bool reset)
 {
+    // A direct descriptor has no FD for setsockopt, the ring sets the option right before the close
+    if (reset)
+    {
+        static const linger kReset{1, 0};
+        io_uring_sqe *sqe = get_sqe(&ignorer_);
+
+        io_uring_prep_cmd_sock(sqe, SOCKET_URING_OP_SETSOCKOPT, index, SOL_SOCKET, SO_LINGER, const_cast<linger *>(&kReset), sizeof(kReset));
+
+        // Hard link, an old kernel that can't set it still closes
+        sqe->flags |= IOSQE_FIXED_FILE | IOSQE_IO_HARDLINK;
+    }
+
     io_uring_prep_close_direct(get_sqe(&ignorer_), index);
 }
 

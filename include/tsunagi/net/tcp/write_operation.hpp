@@ -49,6 +49,9 @@ namespace tsunagi::net::tcp
             // Add the end of the writes to the queue, the peer sees it after everything before it is sent
             void shutdown(WriteCallback callback);
 
+            // A zero copy send is in the kernel, its pages stay in the socket until the peer takes them
+            bool zero_copy_in_flight() const;
+
             // Get the counter of queued bytes
             tsunagi::detail::WriteBudget &budget();
 

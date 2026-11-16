@@ -21,10 +21,14 @@ using tsunagi::Loop;
 using tsunagi::LoopOptions;
 using tsunagi::RecvMode;
 using tsunagi::WriteMode;
+using tsunagi::net::tcp::AcceptResult;
+using tsunagi::net::tcp::Listener;
 using tsunagi::net::tcp::RecvCallback;
 using tsunagi::net::tcp::RecvResult;
 using tsunagi::net::tcp::Stream;
 using tsunagi::net::tcp::WriteResult;
+using tsunagi::test::connect_to;
+using tsunagi::test::port_of;
 using tsunagi::test::random_bytes;
 using tsunagi::test::read_all;
 using tsunagi::test::socket_pair;
@@ -568,6 +572,49 @@ TSUNAGI_TEST(close_cancels_writes_after_the_kernel_leaves)
 
         ::close(pair.client);
     }
+}
+
+// A direct descriptor has no FD for setsockopt, the ring resets it right before it closes it
+TSUNAGI_TEST(close_cancels_zero_copy_writes_on_a_direct_descriptor)
+{
+    LoopOptions options = kSmallLoop;
+
+    options.file_mode = tsunagi::FileMode::Fixed;
+
+    Loop loop(options);
+    auto listener = Listener::listen(loop, 0);
+    int client = connect_to(port_of(listener.fd()));
+    std::string blob = random_bytes(1 << 24);
+    std::optional<Stream> stream;
+    int called = 0;
+
+    listener.on_accept([&](AcceptResult accepted)
+    {
+        TSUNAGI_CHECK(accepted.has_value());
+
+        stream.emplace(std::move(*accepted));
+        listener.close();
+        stream->on_recv([](RecvResult) { TSUNAGI_CHECK(false); });
+
+        for (int index = 0; index < 3; index++)
+        {
+            stream->write(blob, [&](WriteResult) { called++; }, WriteMode::Zctx);
+        }
+
+        loop.next_tick([&]
+        {
+            stream.reset();
+            loop.stop();
+        });
+    });
+
+    loop.run();
+    loop.run();
+
+    TSUNAGI_CHECK(called == 3);
+    TSUNAGI_CHECK(loop.buffers().available() == options.buffer_count);
+
+    ::close(client);
 }
 
 TSUNAGI_TEST(loop_can_die_with_a_retired_write)

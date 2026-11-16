@@ -72,8 +72,8 @@ namespace tsunagi
         // Cancel an operation, it still gets a final CQE
         void cancel(detail::Completion *completion);
 
-        // Close a direct descriptor
-        void close_fixed(int index);
+        // Close a direct descriptor, reset drops what the socket still holds instead of sending it
+        void close_fixed(int index, bool reset = false);
 
         // Keep a completion alive until release() or the end of the loop, for owners that can't wait for its last CQE
         void retire(std::unique_ptr<detail::Completion> completion);

@@ -3,6 +3,7 @@
 #include "tsunagi/core/callback_operation.hpp"
 
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -153,13 +154,24 @@ void Stream::on_drain(tsunagi::DrainCallback callback)
  */
 void Stream::close()
 {
+    // A zero copy send cut short keeps its pages in the socket until a peer that stopped reading takes them, which can be never
+    // A reset drops them now, the write already fails with ECANCELED so nothing the user waits for is lost
+    bool reset = write_ && write_->zero_copy_in_flight();
+
     Operation::stop(std::move(recv_));
     Operation::stop(std::move(write_));
 
     if (fixed_ && fd() != kInvalidFd)
     {
-        loop_->close_fixed(release_fd());
+        loop_->close_fixed(release_fd(), reset);
         return;
+    }
+
+    if (reset && fd() != kInvalidFd)
+    {
+        linger abort{1, 0};
+
+        ::setsockopt(fd(), SOL_SOCKET, SO_LINGER, &abort, sizeof(abort));
     }
 
     Socket::close();

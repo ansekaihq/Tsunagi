@@ -101,6 +101,18 @@ void WriteOperation::shutdown(WriteCallback callback)
     enqueue({Kind::Shutdown, {}, tsunagi::Buffer(), tsunagi::WriteMode::Normal, 0, std::move(callback)}, 0);
 }
 
+bool WriteOperation::zero_copy_in_flight() const
+{
+    if (!armed() || writes_.empty())
+    {
+        return false;
+    }
+
+    tsunagi::WriteMode mode = writes_.front().mode;
+
+    return writes_.front().kind == Kind::Data && (mode == tsunagi::WriteMode::Zctx || mode == tsunagi::WriteMode::ZctxFixed);
+}
+
 /**
  * Get the counter of queued bytes
  */
