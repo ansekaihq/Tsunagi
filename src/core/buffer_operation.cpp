@@ -61,6 +61,18 @@ void BufferOperation::wait_for_buffer()
 }
 
 /**
+ * Stop waiting for a free buffer
+ */
+void BufferOperation::leave_park()
+{
+    if (parked_)
+    {
+        parked_ = false;
+        loop().buffers().unpark(this);
+    }
+}
+
+/**
  * Give back the buffer of a stopped operation
  */
 void BufferOperation::discard(int res, uint32_t flags)

@@ -9,8 +9,64 @@
 using RecvOperation = tsunagi::net::tcp::detail::RecvOperation;
 
 RecvOperation::RecvOperation(tsunagi::Loop &loop, int fd, bool fixed, tsunagi::RecvMode mode)
-    : BufferOperation(loop, fd, fixed), mode_(mode)
+    : BufferOperation(loop, fd, fixed), mode_(mode), paused_(false), cancelling_(false), receiving_(false)
 {
+}
+
+/**
+ * Stop taking bytes
+ */
+void RecvOperation::pause()
+{
+    if (paused_)
+    {
+        return;
+    }
+
+    paused_ = true;
+    receiving_ = armed() || parked();
+
+    if (parked())
+    {
+        leave_park();
+    }
+    else if (armed() && !cancelling_)
+    {
+        cancelling_ = true;
+        loop().cancel(this);
+    }
+}
+
+/**
+ * Take bytes again
+ */
+void RecvOperation::unpause()
+{
+    if (!paused_)
+    {
+        return;
+    }
+
+    paused_ = false;
+
+    // A recv that is still being cancelled starts again with its last CQE
+    if (receiving_ && !armed())
+    {
+        arm();
+    }
+}
+
+bool RecvOperation::paused() const
+{
+    return paused_;
+}
+
+/**
+ * A paused recv delivers again after unpause
+ */
+bool RecvOperation::active() const
+{
+    return BufferOperation::active() || (paused_ && receiving_);
 }
 
 /**
@@ -40,9 +96,30 @@ void RecvOperation::finish(int res, uint32_t flags)
 {
     auto &buffers = loop().buffers();
 
+    // The last CQE of a recv a pause stopped, an unpause that came meanwhile starts it again
+    if (cancelling_ && !armed())
+    {
+        cancelling_ = false;
+
+        if (res == -ECANCELED)
+        {
+            if (!paused_ && receiving_)
+            {
+                arm();
+            }
+
+            return;
+        }
+    }
+
     if (res == -ENOBUFS)
     {
-        wait_for_buffer();
+        // Nothing is taken while paused, unpause starts it again
+        if (!paused_)
+        {
+            wait_for_buffer();
+        }
+
         return;
     }
 
@@ -59,7 +136,7 @@ void RecvOperation::finish(int res, uint32_t flags)
     }
 
     // Kernel can end a multi shot recv at any time, keep receiving if the connection is still open
-    if (!armed() && mode_ == tsunagi::RecvMode::Multishot && res > 0)
+    if (!armed() && mode_ == tsunagi::RecvMode::Multishot && res > 0 && !paused_)
     {
         arm();
     }

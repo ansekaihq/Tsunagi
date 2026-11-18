@@ -31,6 +31,16 @@ namespace tsunagi::net::tcp
         // Multishot keeps calling it until the connection ends, Single calls it once
         void on_recv(RecvCallback callback, tsunagi::RecvMode mode = tsunagi::RecvMode::Multishot); // Multi shot as default
 
+        // Stop receiving for a while, the bytes wait in the kernel and the window of TCP slows the peer down
+        // A result that is already on its way still reaches the callback
+        void pause_recv();
+
+        // Receive again after pause_recv
+        void resume_recv();
+
+        // Is receiving paused
+        bool recv_paused() const;
+
         // Write the whole data without copying it, throws std::system_error if the stream is closed
         // Data must stay alive until the callback, it is called once for every write, also after close()
         // Writes are sent in the order of the calls

@@ -53,6 +53,33 @@ void Stream::on_recv(RecvCallback callback, tsunagi::RecvMode mode)
 }
 
 /**
+ * Stop receiving for a while
+ */
+void Stream::pause_recv()
+{
+    if (recv_)
+    {
+        recv_->pause();
+    }
+}
+
+/**
+ * Receive again
+ */
+void Stream::resume_recv()
+{
+    if (recv_)
+    {
+        recv_->unpause();
+    }
+}
+
+bool Stream::recv_paused() const
+{
+    return recv_ && recv_->paused();
+}
+
+/**
  * Write the whole data
  */
 void Stream::write(std::string_view data, WriteCallback callback, tsunagi::WriteMode mode)

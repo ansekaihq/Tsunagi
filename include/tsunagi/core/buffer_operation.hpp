@@ -26,6 +26,9 @@ namespace tsunagi::detail
         // Kernel is out of buffers, data waits in the socket until the user gives some back
         void wait_for_buffer();
 
+        // Stop waiting for a free buffer, nothing wakes the operation up anymore
+        void leave_park();
+
         // Give back the buffer of a stopped operation
         void discard(int res, uint32_t flags) override;
 

@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -904,3 +905,189 @@ TSUNAGI_TEST(zero_copy_falls_back_when_locked_memory_runs_out)
     ::close(pair.client);
 }
 
+
+TSUNAGI_TEST(paused_recv_leaves_bytes_in_the_kernel)
+{
+    Loop loop(kBigLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    tsunagi::Timer timer(loop);
+    std::string data = random_bytes(8 << 20, 7);
+    std::string result;
+    std::size_t at_pause = 0;
+    bool resumed = false;
+
+    stream.on_recv([&](RecvResult chunk)
+    {
+        TSUNAGI_CHECK(chunk.has_value());
+
+        if (chunk->empty())
+        {
+            stream.close();
+            return;
+        }
+
+        // A result that was on its way when the pause came still arrives, nothing more until the resume
+        TSUNAGI_CHECK(resumed || !stream.recv_paused() || result.size() <= at_pause + (kBigLoop.buffer_count * kBigLoop.buffer_size));
+        result += chunk->data();
+
+        if (at_pause == 0 && result.size() >= (1 << 16))
+        {
+            stream.pause_recv();
+            at_pause = result.size();
+
+            // The writer fills the socket and waits, then the stream takes the rest
+            timer.after(std::chrono::milliseconds(200), [&]
+            {
+                TSUNAGI_CHECK(stream.recv_paused());
+                TSUNAGI_CHECK(result.size() < data.size());
+                resumed = true;
+                stream.resume_recv();
+            });
+        }
+    });
+
+    std::thread writer([&]
+    {
+        write_all(pair.client, data);
+        ::close(pair.client);
+    });
+
+    loop.run();
+    writer.join();
+
+    TSUNAGI_CHECK(resumed);
+    TSUNAGI_CHECK(result == data);
+    TSUNAGI_CHECK(loop.buffers().available() == kBigLoop.buffer_count);
+}
+
+TSUNAGI_TEST(resume_before_the_cancel_lands_loses_nothing)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string data = random_bytes(1 << 18, 9);
+    std::string result;
+    int errors = 0;
+
+    stream.on_recv([&](RecvResult chunk)
+    {
+        if (!chunk.has_value())
+        {
+            errors++;
+            return;
+        }
+
+        if (chunk->empty())
+        {
+            stream.close();
+            return;
+        }
+
+        result += chunk->data();
+
+        // Every chunk pauses and resumes at once, the cancel of the kernel comes after
+        stream.pause_recv();
+        stream.resume_recv();
+    });
+
+    std::thread writer([&]
+    {
+        write_all(pair.client, data);
+        ::close(pair.client);
+    });
+
+    loop.run();
+    writer.join();
+
+    TSUNAGI_CHECK(errors == 0);
+    TSUNAGI_CHECK(result == data);
+    TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+}
+
+TSUNAGI_TEST(parked_recv_can_pause_and_resume)
+{
+    Loop loop(kTinyRing);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    std::string data = random_bytes(1 << 15, 11);
+    std::string result;
+    std::vector<Buffer> held;
+
+    stream.on_recv([&](RecvResult chunk)
+    {
+        TSUNAGI_CHECK(chunk.has_value());
+
+        if (chunk->empty())
+        {
+            stream.close();
+            return;
+        }
+
+        held.push_back(std::move(*chunk));
+
+        // The ring runs dry and the recv parks, a pause takes it out of the line of waiters
+        if (held.size() == kTinyRing.buffer_count)
+        {
+            loop.next_tick([&]
+            {
+                stream.pause_recv();
+
+                for (const Buffer &buffer : held)
+                {
+                    result += buffer.data();
+                }
+
+                held.clear();
+                TSUNAGI_CHECK(stream.recv_paused());
+                stream.resume_recv();
+            });
+        }
+    });
+
+    std::thread writer([&]
+    {
+        write_all(pair.client, data);
+        ::close(pair.client);
+    });
+
+    loop.run();
+    writer.join();
+
+    for (const Buffer &buffer : held)
+    {
+        result += buffer.data();
+    }
+
+    held.clear();
+
+    TSUNAGI_CHECK(result == data);
+    TSUNAGI_CHECK(loop.buffers().available() == kTinyRing.buffer_count);
+}
+
+TSUNAGI_TEST(paused_stream_can_be_closed)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+
+    {
+        Stream stream(loop, pair.server);
+
+        stream.on_recv([&](RecvResult chunk)
+        {
+            TSUNAGI_CHECK(chunk.has_value());
+            stream.pause_recv();
+        });
+
+        // The loop ends when nothing is in the kernel anymore, the paused recv isn't
+        write_all(pair.client, random_bytes(1 << 12));
+        loop.run();
+        TSUNAGI_CHECK(stream.recv_paused());
+    }
+
+    loop.run();
+
+    TSUNAGI_CHECK(loop.buffers().available() == kSmallLoop.buffer_count);
+
+    ::close(pair.client);
+}
