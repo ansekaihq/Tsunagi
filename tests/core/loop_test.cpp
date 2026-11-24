@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
@@ -394,6 +395,33 @@ TSUNAGI_TEST(posts_keep_their_order)
     for (int index = 0; index < 10000; index++)
     {
         TSUNAGI_CHECK(order[index] == index);
+    }
+}
+
+TSUNAGI_TEST(a_loop_can_go_once_its_post_ran)
+{
+    // Whoever waits for a posted function may destroy the loop as soon as it ran, the post must not touch the loop after that
+    // The first post wakes the loop, which can take the second one before its own wake was written
+    for (int round = 0; round < 2000; round++)
+    {
+        Pipe pipe;
+        auto loop = std::make_unique<Loop>(small_loop());
+        TestCompletion read;
+        char byte;
+
+        io_uring_prep_read(loop->get_sqe(&read), pipe.fds[0], &byte, 1, 0);
+
+        std::thread other([&loop]
+        {
+            Loop *target = loop.get();
+
+            target->post([] {});
+            target->post([target] { target->stop(); });
+        });
+
+        loop->run();
+        loop.reset();
+        other.join();
     }
 }
 

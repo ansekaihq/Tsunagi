@@ -221,12 +221,12 @@ void Loop::next_tick(std::function<void()> fn)
  */
 void Loop::post(std::function<void()> fn)
 {
-    {
-        std::lock_guard lock(posted_mutex_);
-        posted_.push_back(std::move(fn));
-    }
-
+    // The wake is written under the lock too: the loop can take the function as soon as the lock is free and whoever waited for it
+    // may destroy the loop right after, so nothing of the loop is touched once the lock is let go
+    std::lock_guard lock(posted_mutex_);
     uint64_t one = 1;
+
+    posted_.push_back(std::move(fn));
 
     // The counter of an eventfd only overflows after 2^64 writes, the result has nothing to tell
     [[maybe_unused]] ssize_t written = ::write(wake_fd_, &one, sizeof(one));
