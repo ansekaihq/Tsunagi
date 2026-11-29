@@ -184,6 +184,7 @@ void Stream::close()
     // A zero copy send cut short keeps its pages in the socket until a peer that stopped reading takes them, which can be never
     // A reset drops them now, the write already fails with ECANCELED so nothing the user waits for is lost
     bool reset = write_ && write_->zero_copy_in_flight();
+    bool queued = (recv_ && recv_->armed()) || (write_ && write_->armed());
 
     Operation::stop(std::move(recv_));
     Operation::stop(std::move(write_));
@@ -194,11 +195,23 @@ void Stream::close()
         return;
     }
 
-    if (reset && fd() != kInvalidFd)
+    if (fd() == kInvalidFd)
+    {
+        return;
+    }
+
+    if (reset)
     {
         linger abort{1, 0};
 
         ::setsockopt(fd(), SOL_SOCKET, SO_LINGER, &abort, sizeof(abort));
+    }
+
+    // After the cancels above, so no operation of this stream can reach a socket that takes its number next
+    if (queued)
+    {
+        loop_->close_fd(release_fd());
+        return;
     }
 
     Socket::close();

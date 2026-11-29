@@ -170,8 +170,18 @@ void UdpSocket::on_drain(tsunagi::DrainCallback callback)
  */
 void UdpSocket::close()
 {
+    bool queued = (recv_ && recv_->armed()) || (send_ && send_->armed());
+
     Operation::stop(std::move(recv_));
     Operation::stop(std::move(send_));
+
+    // After the cancels above, so no operation of this socket can reach one that takes its number next
+    if (queued && loop_ != nullptr && fd() != kInvalidFd)
+    {
+        loop_->close_fd(release_fd());
+        return;
+    }
+
     Socket::close();
 }
 

@@ -133,6 +133,9 @@ Loop::Loop(const LoopOptions &options)
 
 Loop::~Loop()
 {
+    // Closes that wait in the queue run now, an FD closed through the ring must not stay open after its loop
+    io_uring_submit(&ring_);
+
     // Retired operations can hold buffers
     retired_.clear();
 
@@ -353,6 +356,14 @@ void Loop::close_fixed(int index, bool reset)
     }
 
     io_uring_prep_close_direct(get_sqe(&ignorer_), index);
+}
+
+/**
+ * Close an FD through the ring
+ */
+void Loop::close_fd(int fd)
+{
+    io_uring_prep_close(get_sqe(&ignorer_), fd);
 }
 
 /**

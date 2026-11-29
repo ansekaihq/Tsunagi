@@ -75,6 +75,10 @@ namespace tsunagi
         // Close a direct descriptor, reset drops what the socket still holds instead of sending it
         void close_fixed(int index, bool reset = false);
 
+        // Close an FD through the ring, after the operations queued before it: closed at once, the number could go to a new socket
+        // while an operation that names it still waits to be submitted, and that operation would reach the new socket
+        void close_fd(int fd);
+
         // Keep a completion alive until release() or the end of the loop, for owners that can't wait for its last CQE
         void retire(std::unique_ptr<detail::Completion> completion);
 
