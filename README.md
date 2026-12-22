@@ -112,6 +112,12 @@ ctest --test-dir build --output-on-failure
 
 Each test is one program and they run one at a time, since the rings take from the same `ulimit -l`. `-DTSUNAGI_SANITIZE=ON` builds with the address and undefined behavior sanitizers.
 
+## Documentation
+
+- [Guide](guide/README.md), Turkish [guide/README.tr.md](guide/README.tr.md): every module, file and function in plain words, next to the `ARCHITECTURE.md` files
+- [CONTRIBUTING.md](CONTRIBUTING.md), Turkish [CONTRIBUTING.tr.md](CONTRIBUTING.tr.md): how to change the code and send it
+- [Threat model of Ansekai](https://github.com/ansekaihq/Ansekai/blob/main/THREAT_MODEL.md): what is trusted, what is attacked and what stops it
+
 ## License
 
 [Apache-2.0](LICENSE), see [NOTICE](NOTICE).
