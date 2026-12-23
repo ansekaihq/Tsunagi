@@ -4,7 +4,7 @@
 
 Tsunagi is the io_uring network engine of the Ansekai backend (Ansekai is the game backend product; Tsunagi is its lowest layer, it moves bytes over sockets and files using the Linux io_uring kernel interface). Every test of Tsunagi is a small program of its own. These programs all need the same helpers: a way to register and run tests, a way to stop when a check fails, a few socket helpers, and a safe way to open a `Loop` (the Tsunagi object that owns one io_uring ring and runs all its callbacks).
 
-This part is those helpers. It is a tiny static library called `tsunagi_test_support`, built from `support/test.cpp`, `support/net.cpp` and `support/loop.cpp`. There is no test framework like gtest. The "framework" is one macro to define a test, one macro to check a condition, and a `main` function that runs everything.
+This part is those helpers. It is a tiny static library called `tsunagi_test_support`, built from `support/test.cpp`, `support/net.cpp`, `support/loop.cpp` and `support/big_buffer.cpp`. There is no test framework like gtest. The "framework" is one macro to define a test, one macro to check a condition, and a `main` function that runs everything.
 
 The support library also has one important job that is easy to miss: after every test it checks that the process did not leak file descriptors (FDs, the numbers the kernel gives for open files and sockets). So every test of the project gets a free FD leak check.
 
@@ -84,6 +84,10 @@ Steps:
 4. After all tries, call `tsunagi::test::skip("ulimit -l stays full")`. `skip` is `[[noreturn]]` (it throws), so the function has no return after it and the compiler does not complain.
 
 Things to know: errors that are not `std::system_error` (for example another exception type from the `Loop` constructor) are not caught and will end the program. The skip is not a failure: `main` prints `skip <name>: ulimit -l stays full` and goes on.
+
+### `tests/support/big_buffer.hpp`, `big_buffer.cpp` — `BigBuffer`, a buffer longer than 4 GiB
+
+Maps one 64 MB `memfd` 65 times behind each other, so 4.06 GiB of addresses need only 64 MB of memory. A byte written at one place shows up in every copy. `data()` is the start, `view()` all of it, `kSize` its length. Used by `fs_test.cpp` and `stream_test.cpp` to test lengths that don't fit in 32 bits. The destructor unmaps it and closes the memfd.
 
 ### `tests/support/net.hpp` — declares the socket helpers
 

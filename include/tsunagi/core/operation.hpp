@@ -2,11 +2,16 @@
 
 #include "tsunagi/core/loop.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 
 namespace tsunagi::detail
 {
+    // Linux moves no more than this in one read, write or send, and an SQE has only 32 bits for a length
+    // An operation with more bytes than that goes on with the rest in its next SQE
+    inline constexpr std::size_t kMaxStep = 0x7ffff000;
+
     // Base of socket operations, subclasses prepare SQEs and decode results
     // They don't know how results reach the user, so callbacks are not the only possible API
     class Operation : public Completion

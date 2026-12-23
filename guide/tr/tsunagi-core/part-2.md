@@ -131,16 +131,19 @@ Tek bir çağrı. `tsunagi::detail::Operation` (SQE taban sınıfı, bölüm 1) 
 #### `error_of(res)` (anonim)
 Negatif bir CQE sonucunu (`-errno`) `std::error_code(-res, system_category())` değerine çevirir.
 
+#### `step(left)` (anonim)
+Sonraki okuma ya da yazma adımının uzunluğu, en fazla `kMaxStep`.
+
 #### `start_path(loop, operation, callback)` (anonim şablon)
 Callback'i saklar, `arm()` çağırır, sonra `loop.retire(operation)` yapar; böylece loop onu `leave()` içindeki `release` çağrısına (veya loop'un sonuna) kadar canlı tutar. `open`, `remove`, `rename`, `make_directory`, `status` tarafından kullanılır.
 
 #### `FileOperation::prepare(sqe)`
-SQE'yi türe göre doldurur. Okuma ve yazma `done_` değerinden devam eder: tampon işaretçisi `+ done_`, uzunluk `size_ - done_`, dosya konumu `offset_ + done_` (kısa okuma/yazmalar böyle devam eder). Sync, `flags_` ile `fsync` kullanır. Open, `AT_FDCWD` ile `openat` kullanır. Remove, `unlinkat` kullanır (klasörler için `AT_REMOVEDIR` bayrağı). Rename, `renameat` kullanır. Folder, `mkdirat` kullanır. Status, `STATX_SIZE | STATX_TYPE` isteyen `statx` kullanır. Uzunluk `unsigned` türüne çevrilir (4 GiB'den büyük tek bir okuma/yazma adımı kesilirdi; adımlar döngüsü devam ettiği için yine de doğru biter).
+SQE'yi türe göre doldurur. Okuma ve yazma `done_` değerinden devam eder: tampon işaretçisi `+ done_`, uzunluk `size_ - done_`, dosya konumu `offset_ + done_` (kısa okuma/yazmalar böyle devam eder). Sync, `flags_` ile `fsync` kullanır. Open, `AT_FDCWD` ile `openat` kullanır. Remove, `unlinkat` kullanır (klasörler için `AT_REMOVEDIR` bayrağı). Rename, `renameat` kullanır. Folder, `mkdirat` kullanır. Status, `STATX_SIZE | STATX_TYPE` isteyen `statx` kullanır. Uzunluk `step(left)` üzerinden geçer, bu `min(left, kMaxStep)` demektir: 2 GiB'den uzun bir çağrı birkaç adımda yapılır ve her adım öncekinin bittiği yerden devam eder.
 
 #### `FileOperation::finish(res, flags)`
 CQE'yi çözer:
 - `-EAGAIN` / `-EINTR`: `arm()` yeniden çağrılır, çağrı bitmemiştir.
-- Okuma/Yazma: `res < 0` bir hata verir. `res == 0` okumada dosya sonudur (`done_` bayt teslim edilir) ama yazmada `EIO` hatasıdır (hiçbir şey taşımayan bir yazma sonsuza kadar döner). Aksi halde `done_ += res`; `done_ < size_` ise kalan için yeniden arm edilir (kısa adım); değilse `done_` teslim edilir.
+- Okuma/Yazma: `res < 0` bir hata verir. `res == 0` okumada dosya sonudur (`done_` bayt teslim edilir) ama yazmada `EIO` hatasıdır (hiçbir şey taşımayan bir yazma sonsuza kadar döner). Aksi halde `done_ += res`; `done_ < size_` ise kalan için yeniden arm edilir (kısa adım ya da uzun bir çağrının adımlarından biri); değilse `done_` teslim edilir.
 - Open: hata, ya da yeni bir `File(loop(), res)` (sahipli).
 - Status: hata, ya da `FileStatus{ stx_size, S_ISDIR(stx_mode) }`.
 - Geri kalan her şey (sync, remove, rename, folder): `DoneResult` ile başarı veya hata.
@@ -406,7 +409,7 @@ Arm edilmişse ve öndeki öğe `Zctx` ya da `ZctxFixed` modunda bir `Data` ise 
 Arkaya ekler, `budget_.add(bytes)` yapar ve `arm()` işlemini yalnızca zaten arm edilmemişse yapar (aynı anda tek gönderim çalışır).
 
 #### `prepare(sqe)`
-`in_flight_ = 1` yapar. `Shutdown`: `shutdown(fd, SHUT_WR)`. `File`: `prepare_file`. Data: henüz gönderilmemiş kısım `rest` ve `loop().fixed_index(rest)` (bellek kayıtlıysa >= 0). Moda göre: `Coalesced` -> `prepare_coalesced`; indeksli `ZctxFixed` -> `send_zc_fixed`, yoksa `Zctx` yoluna düşer -> `send_zc`; `Normal` -> `send`. Hepsi `MSG_NOSIGNAL` kullanır (SIGPIPE yok).
+`in_flight_ = 1` yapar. `Shutdown`: `shutdown(fd, SHUT_WR)`. `File`: `prepare_file`. Data: henüz gönderilmemiş kısım `rest` (en fazla `kMaxStep` bayt, `advance` arkasında kalanı sonraki SQE ile gönderir) ve `loop().fixed_index(rest)` (bellek kayıtlıysa >= 0). Moda göre: `Coalesced` -> `prepare_coalesced`; indeksli `ZctxFixed` -> `send_zc_fixed`, yoksa `Zctx` yoluna düşer -> `send_zc`; `Normal` -> `send`. Hepsi `MSG_NOSIGNAL` kullanır (SIGPIPE yok).
 
 #### `prepare_file(sqe, pending)`
 `piped_ > 0` ise (baytlar pipe'ta bekliyorsa): `piped_` bayt için pipe -> soket `splice`. Aksi halde (`file_start + offset` konumundaki) dosya -> pipe için `min(left, kPipeSize)` bayt `splice`. Her ikisinde de `SPLICE_F_MOVE`.
@@ -524,6 +527,7 @@ Recv ya da send arm edilmişse `queued`. İkisini de durdurur. `queued` ise ve l
 | `kPipeSize` | 1 MiB | `send_file` için pipe boyutu ve adım boyutu |
 | `kMaxCoalesced` | 64 | Tek bir birleştirilmiş `sendmsg` içindeki en fazla yazma |
 | `OpenOptions` varsayılanları | read true, gerisi false, permissions 0644 | Dosya açma |
+| `kMaxStep` | 0x7ffff000 bayt | Tek bir okuma, yazma ya da gönderme adımının en fazla bayt sayısı |
 | `make_directory` varsayılan permissions | 0755 | |
 | `WriteMode` | Normal, Zctx, ZctxFixed, Coalesced | Kopya / sıfır kopya / kayıtlı bellekten sıfır kopya / birçok yazma için tek sendmsg (yalnızca TCP) |
 | `LoopOptions::file_mode` | Normal / Fixed | Fixed, kabul edilen stream'leri doğrudan tanımlayıcı yapar |

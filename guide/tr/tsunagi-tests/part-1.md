@@ -21,7 +21,7 @@ Testler:
 ```
 cmake (Tsunagi/CMakeLists.txt, only when tsunagi is the top project)
   add_subdirectory(tests)
-    tsunagi_test_support  (static lib: test.cpp net.cpp loop.cpp)
+    tsunagi_test_support  (static lib: test.cpp net.cpp loop.cpp big_buffer.cpp)
     tsunagi_add_test(name source) x 11  -> 11 executables, 11 ctest tests
 ctest runs one executable at a time (RUN_SERIAL, TIMEOUT 120)
   executable main()  (support/test.cpp)
@@ -215,7 +215,7 @@ Sınır durumu: sayı yalnızca alınan paketlerdir; cevaplanmayanlar da dahildi
 ### `Tsunagi/tests/CMakeLists.txt` — testler nasıl derlenir
 
 #### Kütüphane `tsunagi_test_support`
-`support/test.cpp`, `support/net.cpp`, `support/loop.cpp` dosyalarından statik bir kütüphane. Include dizini `tests/` klasörünün kendisidir (`PUBLIC .`); testlerin `#include "support/test.hpp"` yazmasının nedeni budur. `tsunagi` ve `Threads::Threads` kütüphanelerini public olarak bağlar, böylece her test ikisini de alır.
+`support/test.cpp`, `support/net.cpp`, `support/loop.cpp`, `support/big_buffer.cpp` dosyalarından statik bir kütüphane. Include dizini `tests/` klasörünün kendisidir (`PUBLIC .`); testlerin `#include "support/test.hpp"` yazmasının nedeni budur. `tsunagi` ve `Threads::Threads` kütüphanelerini public olarak bağlar, böylece her test ikisini de alır.
 
 #### Fonksiyon `tsunagi_add_test(name source)`
 "Her dosya bir çalıştırılabilir dosya ve bir testtir" (yorum). Şunları yapar:
@@ -456,6 +456,9 @@ Normal, Zctx, ZctxFixed için: port 0'a (boş herhangi bir port) bağlı bir `Ud
 #### Test `read_stops_at_the_end`
 "hello" yazıldıktan sonra: offset 2'den okumak 3 bayt "llo" verir; offset 50'den okumak 0 verir (dosya sonu bir hata değildir).
 
+#### Test `a_call_can_move_more_than_four_gigabytes`
+`/dev/null`'a 4,06 GiB'lık tek bir yazma ve son 4 baytında bir işaret olan, geri kalanı delik bir dosyadan aynı uzunlukta tek bir okuma. İkisi de uzunluğun tamamını vermeli ve işaret tamponun sonuna düşmelidir. `BigBuffer` bunu 64 MB bellekle mümkün kılar.
+
 #### Test `many_writes_at_once_land_at_their_offsets`
 Her biri kendi offset'inde, ters sırada verilen 64 KB'lık 32 yazma. 64 entry'lik halkanın aynı anda alabileceğinden fazla mı? Yorum, loop'un kendisinin gönderip yer açtığını söyler. Hepsi bitince, geri okunan dosya her parçayla eşleşir.
 
@@ -464,6 +467,9 @@ Her biri kendi offset'inde, ters sırada verilen 64 KB'lık 32 yazma. 64 entry'l
 
 #### Test `errors_come_back_as_codes`
 Var olmayan bir dosyanın açılması `no_such_file_or_directory` verir. Var olan bir dosyanın `exclusive` ile açılması `file_exists` verir. Salt okunur bir dosya üzerinden yazmak `bad_file_descriptor` verir. Hatalar exception olarak değil, `std::error_code` olarak gelir.
+
+#### Test `an_open_can_refuse_a_symlink`
+`no_follow` ile bir symlink `too_many_symbolic_link_levels` (`ELOOP`) verir, gerçek bir dosya açılır. O olmadan symlink açılır.
 
 #### Test `paths_can_be_made_renamed_and_removed`
 `make_directory`, aç + 12 baytlık bir dosya yaz, `rename`, `status` (boyut 12, dizin değil), bir dizinin `status`'ü, eski adın `status`'ü no-such-file verir, dosyayı `remove` et, sonra dizin için `remove(..., true)` (sondaki `true`, bu testte kullanıldığı gibi özyinelemeli (recursive) bayraktır). Üç `steps` sayılır ve klasör gitmiştir.

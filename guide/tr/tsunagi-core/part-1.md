@@ -114,6 +114,9 @@ Soyut (abstract). Adresi SQE'ye `user_data` olarak konur; CQE geldiğinde loop `
 
 `Operation`, loop'unu, fd'sini, fd'nin bir direct descriptor olup olmadığını ve iki bayrağı bilen bir `Completion`'dır: `armed_` (çekirdekte) ve `cancelled_` (sahibi vazgeçti). Alt sınıflar `prepare` (SQE'yi doldur), `finish` (bir CQE'yi çöz) ve `discard` (durdurulmuş bir operasyonun CQE'sinin taşıdığını serbest bırak) fonksiyonlarını uygular. Sonuçların kullanıcıya nasıl ulaştığını bilmez, bu yüzden callback API'si yalnızca bir seçenektir (bkz. `CallbackOperation`); mimari coroutine'lere hazır kalır.
 
+#### `kMaxStep` (0x7ffff000)
+Tek bir SQE'nin en fazla bayt sayısı. Linux tek bir okuma, yazma ya da göndermede bundan fazlasını taşımaz ve bir SQE'de uzunluk için yalnızca 32 bit vardır. `FileOperation` ve `WriteOperation` daha uzun bir çağrıyı bu boyutta adımlara böler.
+
 #### `Operation::Operation(Loop &loop, int fd, bool fixed = false)`
 Loop işaretçisini, fd'yi ve fixed bayrağını saklar; `armed_` ve `cancelled_` false olarak başlar.
 
@@ -405,7 +408,7 @@ Namespace `tsunagi::fs`. Her çağrı ring üzerinden gider ve birçoğu aynı a
 `IoResult` = `std::expected<size_t, error_code>`; `IoCallback`; `DoneResult` = `expected<void, error_code>`; `DoneCallback`; `StatusResult`; `StatusCallback`; `OpenResult` = `expected<File, error_code>`; `OpenCallback`.
 
 #### `struct OpenOptions`
-`read` (true), `write`, `create`, `exclusive` (create ile birlikte, varsa başarısız ol), `truncate`, `directory` (bir klasör aç, yalnızca içindekileri sync etmek için), `permissions` (0644).
+`read` (true), `write`, `create`, `exclusive` (create ile birlikte, varsa başarısız ol), `truncate`, `directory` (bir klasör aç, yalnızca içindekileri sync etmek için), `permissions` (0644), `no_follow` (yolun kendisi bir symlink ise `ELOOP` ile başarısız ol; ondan önceki klasörler yine symlink olabilir).
 
 #### `struct FileStatus`
 `size`, `directory`.

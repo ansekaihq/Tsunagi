@@ -49,6 +49,7 @@ test programları (11)  ---bağlanır--->  tsunagi_test_support (tests/support)
 | `tests/net/udp_test.cpp` | `UdpSocket` | [part 2](part-2.md#dosyalar) |
 | `tests/support/loop.hpp`, `loop.cpp` | tekrar deneyen `open_loop` | [part 3](part-3.md#dosyalar), [part 2](part-2.md#dosyalar) |
 | `tests/support/net.hpp`, `net.cpp` | düz soket yardımcıları | [part 3](part-3.md#dosyalar) |
+| `tests/support/big_buffer.hpp`, `big_buffer.cpp` | 64 MB bellek üzerinde 4 GiB'den uzun bir tampon | [part 3](part-3.md#dosyalar) |
 | `tests/support/test.hpp`, `test.cpp` | makrolar, kayıt listesi, `main`, FD sızıntı kontrolü | [part 3](part-3.md#dosyalar) |
 
 Her part dosyasında ayrıca "Baştan sona nasıl çalışır", "Ayarlar, sabitler ve sınırlar", "Isıran şeyler" ve "Nasıl değiştirilir" bölümleri vardır.

@@ -49,7 +49,7 @@ Herkese açık başlıklar `include/` içinde, kod `src/` içinde, her özellik 
 
 ## Changelog
 
-Bu depoda henüz `CHANGELOG.md` yok. Bir dosya açıldığında her değişiklik `## Unreleased` altına bir satır ekler (başlık yoksa en üste oluştur).
+Her değişiklik [CHANGELOG.md](CHANGELOG.md) içinde `## Unreleased` altına bir satır ekler (başlık yoksa en üste oluştur).
 
 **Kendi başına sürüm yükseltme veya etiket atma.** Sürümleri bakımcı yükseltir ve Unreleased satırlarını yeni bir sürüm bölümünde birleştirir. `package.json`, `CMakeLists.txt` ve benzeri dosyalardaki sürüm numaralarına dokunma.
 

@@ -21,7 +21,7 @@ Tests:
 ```
 cmake (Tsunagi/CMakeLists.txt, only when tsunagi is the top project)
   add_subdirectory(tests)
-    tsunagi_test_support  (static lib: test.cpp net.cpp loop.cpp)
+    tsunagi_test_support  (static lib: test.cpp net.cpp loop.cpp big_buffer.cpp)
     tsunagi_add_test(name source) x 11  -> 11 executables, 11 ctest tests
 ctest runs one executable at a time (RUN_SERIAL, TIMEOUT 120)
   executable main()  (support/test.cpp)
@@ -215,7 +215,7 @@ Edge: the count is only the packets received, including ones that are not answer
 ### `Tsunagi/tests/CMakeLists.txt` — how tests are built
 
 #### Library `tsunagi_test_support`
-A static library from `support/test.cpp`, `support/net.cpp`, `support/loop.cpp`. Its include directory is `tests/` itself (`PUBLIC .`), which is why tests write `#include "support/test.hpp"`. It links `tsunagi` and `Threads::Threads` publicly, so every test gets both.
+A static library from `support/test.cpp`, `support/net.cpp`, `support/loop.cpp`, `support/big_buffer.cpp`. Its include directory is `tests/` itself (`PUBLIC .`), which is why tests write `#include "support/test.hpp"`. It links `tsunagi` and `Threads::Threads` publicly, so every test gets both.
 
 #### Function `tsunagi_add_test(name source)`
 "Every file is one executable and one test" (the comment). It:
@@ -456,6 +456,9 @@ Writes 3 MB, then `sync`, then reads it back, chained inside callbacks. Everythi
 #### Test `read_stops_at_the_end`
 After writing "hello": reading at offset 2 gives 3 bytes "llo"; reading at offset 50 gives 0 (end of file is not an error).
 
+#### Test `a_call_can_move_more_than_four_gigabytes`
+One write of 4.06 GiB to `/dev/null` and one read of the same length from a file of holes with a mark in its last 4 bytes. Both must give the whole length, and the mark must land at the end of the buffer. `BigBuffer` makes this possible with 64 MB of memory.
+
 #### Test `many_writes_at_once_land_at_their_offsets`
 32 writes of 64 KB, issued in reverse order at their own offsets. More than the 64-entry ring can hold at once? The comment says the loop submits and makes room by itself. After all finish, the file read back matches each part.
 
@@ -464,6 +467,9 @@ After writing "hello": reading at offset 2 gives 3 bytes "llo"; reading at offse
 
 #### Test `errors_come_back_as_codes`
 Open of a missing file gives `no_such_file_or_directory`. Open with `exclusive` of an existing file gives `file_exists`. Writing through a read-only file gives `bad_file_descriptor`. Errors arrive as `std::error_code`, not as exceptions.
+
+#### Test `an_open_can_refuse_a_symlink`
+With `no_follow` a symlink gives `too_many_symbolic_link_levels` (`ELOOP`) and a real file opens. Without it the symlink opens.
 
 #### Test `paths_can_be_made_renamed_and_removed`
 `make_directory`, open+write a 12-byte file, `rename`, `status` (size 12, not a directory), `status` of a directory, `status` of the old name gives no-such-file, `remove` the file, then `remove(..., true)` for the directory (the trailing `true` is the recursive flag as used in this test). Three `steps` counted and the folder is gone.

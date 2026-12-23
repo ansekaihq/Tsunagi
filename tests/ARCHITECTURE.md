@@ -10,6 +10,7 @@ tests/CMakeLists.txt
   |       support/test.cpp  (registry, skip, main, FD leak check)
   |       support/net.cpp   (plain socket helpers, open_fds)
   |       support/loop.cpp  (open_loop with retry)
+  |       support/big_buffer.cpp  (more than 4 GiB of addresses over 64 MB)
   |       links: tsunagi + Threads
   |
   `-- 11 executables, each = one source file + tsunagi_test_support

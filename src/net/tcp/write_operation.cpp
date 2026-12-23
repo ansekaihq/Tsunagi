@@ -157,7 +157,7 @@ void WriteOperation::prepare(io_uring_sqe *sqe)
         return;
     }
 
-    std::string_view rest = pending.data.substr(pending.offset);
+    std::string_view rest = pending.data.substr(pending.offset, tsunagi::detail::kMaxStep);
     int index = loop().fixed_index(rest);
 
     switch (pending.mode)

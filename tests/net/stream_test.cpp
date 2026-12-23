@@ -1,4 +1,5 @@
 #include "tsunagi/tsunagi.hpp"
+#include "support/big_buffer.hpp"
 #include "support/net.hpp"
 #include "support/test.hpp"
 
@@ -28,6 +29,7 @@ using tsunagi::net::tcp::RecvCallback;
 using tsunagi::net::tcp::RecvResult;
 using tsunagi::net::tcp::Stream;
 using tsunagi::net::tcp::WriteResult;
+using tsunagi::test::BigBuffer;
 using tsunagi::test::connect_to;
 using tsunagi::test::port_of;
 using tsunagi::test::random_bytes;
@@ -206,6 +208,39 @@ TSUNAGI_TEST(writes_keep_their_order)
     }
 
     ::close(pair.client);
+}
+
+TSUNAGI_TEST(one_write_can_be_more_than_four_gigabytes)
+{
+    Loop loop(kSmallLoop);
+    auto pair = socket_pair();
+    Stream stream(loop, pair.server);
+    BigBuffer buffer;
+    std::size_t written = 0;
+    std::size_t received = 0;
+
+    // The peer only counts, MSG_TRUNC drops the bytes in the kernel
+    std::thread reader([&]
+    {
+        ssize_t count = 0;
+
+        while ((count = ::recv(pair.client, nullptr, 16 << 20, MSG_TRUNC)) > 0)
+        {
+            received += static_cast<std::size_t>(count);
+        }
+    });
+
+    stream.write(buffer.view(), [&](WriteResult count)
+    {
+        written = count.value_or(0);
+        stream.close();
+    });
+
+    loop.run();
+    reader.join();
+    ::close(pair.client);
+
+    TSUNAGI_CHECK(written == BigBuffer::kSize && received == BigBuffer::kSize);
 }
 
 TSUNAGI_TEST(coalesced_writes_mix_with_normal_writes)

@@ -156,6 +156,7 @@ has_work() = pending_ > 1   (the Waker is always one pending SQE)
 | `busy_poll_us` | 50 | only with `NapiMode::BusyPoll` |
 | `kMaxCoalesced` | 64 | writes in one coalesced `sendmsg` |
 | `kPipeSize` | 1 MiB | step size of `send_file` |
+| `kMaxStep` | 0x7ffff000 bytes | most bytes of one read, write or send; a longer call takes several steps |
 | write budget | 1 MiB high / 256 KiB low | |
 | huge page size | 2 MiB | sizes round up to it |
 

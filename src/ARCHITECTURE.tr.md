@@ -156,6 +156,7 @@ has_work() = pending_ > 1   (Waker her zaman bir bekleyen SQE'dir)
 | `busy_poll_us` | 50 | sadece `NapiMode::BusyPoll` ile |
 | `kMaxCoalesced` | 64 | tek coalesced `sendmsg` içindeki yazma sayısı |
 | `kPipeSize` | 1 MiB | `send_file` adım boyutu |
+| `kMaxStep` | 0x7ffff000 bayt | tek bir okuma, yazma ya da göndermenin en fazla bayt sayısı; daha uzun bir çağrı birkaç adımda yapılır |
 | yazma bütçesi | 1 MiB üst / 256 KiB alt | |
 | huge page boyutu | 2 MiB | boyutlar buna yukarı yuvarlanır |
 

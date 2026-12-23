@@ -49,7 +49,7 @@ Public headers in `include/`, code in `src/`, one test program per feature in `t
 
 ## Changelog
 
-This repo has no `CHANGELOG.md` yet. When it gets one, every change adds one line under `## Unreleased` (create that heading at the top if it is missing).
+Every change adds one line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) (create that heading at the top if it is missing).
 
 **Never bump a version or make a tag yourself.** Versions are raised by the maintainer, who merges the Unreleased lines into a new version section. Do not edit version numbers in `package.json`, `CMakeLists.txt` or similar files.
 

@@ -49,6 +49,7 @@ test executables (11)  ---links--->  tsunagi_test_support (tests/support)
 | `tests/net/udp_test.cpp` | `UdpSocket` | [part 2](part-2.md#files) |
 | `tests/support/loop.hpp`, `loop.cpp` | `open_loop` with retry | [part 3](part-3.md#files), [part 2](part-2.md#files) |
 | `tests/support/net.hpp`, `net.cpp` | plain socket helpers | [part 3](part-3.md#files) |
+| `tests/support/big_buffer.hpp`, `big_buffer.cpp` | a buffer longer than 4 GiB over 64 MB of memory | [part 3](part-3.md#files) |
 | `tests/support/test.hpp`, `test.cpp` | macros, registry, `main`, FD leak check | [part 3](part-3.md#files) |
 
 Each part also has the sections [How it works](part-1.md#how-it-works-from-start-to-finish), "Settings, constants and limits", "Things that bite" and "How to change it" (same headings in parts 2 and 3).

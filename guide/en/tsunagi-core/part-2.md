@@ -131,16 +131,19 @@ Holds `loop`, `fd`, `owned` (close on destroy or not), and `operations`: map fro
 #### `error_of(res)` (anonymous)
 Turns a negative CQE result (`-errno`) into `std::error_code(-res, system_category())`.
 
+#### `step(left)` (anonymous)
+The length of the next read or write step, at most `kMaxStep`.
+
 #### `start_path(loop, operation, callback)` (anonymous template)
 Stores the callback, calls `arm()`, then `loop.retire(operation)` so the loop keeps it alive until `release` in `leave()` (or until the end of the loop). Used by `open`, `remove`, `rename`, `make_directory`, `status`.
 
 #### `FileOperation::prepare(sqe)`
-Fills the SQE by kind. Read and write continue from `done_`: buffer pointer `+ done_`, length `size_ - done_`, file offset `offset_ + done_` (this is how short reads/writes resume). Sync uses `fsync` with `flags_`. Open uses `openat` with `AT_FDCWD`. Remove uses `unlinkat` (flag `AT_REMOVEDIR` for folders). Rename uses `renameat`. Folder uses `mkdirat`. Status uses `statx` asking for `STATX_SIZE | STATX_TYPE`. Length is cast to `unsigned` (a single read/write step above 4 GiB would be cut; the loop of steps then continues, so it still ends correctly).
+Fills the SQE by kind. Read and write continue from `done_`: buffer pointer `+ done_`, length `size_ - done_`, file offset `offset_ + done_` (this is how short reads/writes resume). Sync uses `fsync` with `flags_`. Open uses `openat` with `AT_FDCWD`. Remove uses `unlinkat` (flag `AT_REMOVEDIR` for folders). Rename uses `renameat`. Folder uses `mkdirat`. Status uses `statx` asking for `STATX_SIZE | STATX_TYPE`. The length goes through `step(left)`, which is `min(left, kMaxStep)`: a call with more than 2 GiB takes several steps, each goes on where the last one ended.
 
 #### `FileOperation::finish(res, flags)`
 Decodes the CQE:
 - `-EAGAIN` / `-EINTR`: calls `arm()` again, the call is not over.
-- Read/Write: `res < 0` gives an error. `res == 0` is end of file for a read (delivers `done_` bytes) but for a write it is an error `EIO` (a write that moves nothing would loop forever). Otherwise `done_ += res`; if `done_ < size_` it arms again for the rest (a short step); else delivers `done_`.
+- Read/Write: `res < 0` gives an error. `res == 0` is end of file for a read (delivers `done_` bytes) but for a write it is an error `EIO` (a write that moves nothing would loop forever). Otherwise `done_ += res`; if `done_ < size_` it arms again for the rest (a short step, or one of several for a long call); else delivers `done_`.
 - Open: error, or a new `File(loop(), res)` (owned).
 - Status: error, or `FileStatus{ stx_size, S_ISDIR(stx_mode) }`.
 - Everything else (sync, remove, rename, folder): success or error through `DoneResult`.
@@ -406,7 +409,7 @@ Reference to the `WriteBudget`.
 Push to the back, `budget_.add(bytes)`, and `arm()` only if not already armed (only one send runs at a time).
 
 #### `prepare(sqe)`
-Sets `in_flight_ = 1`. `Shutdown`: `shutdown(fd, SHUT_WR)`. `File`: `prepare_file`. Data: the not yet sent part `rest`, and `loop().fixed_index(rest)` (>= 0 if the memory is registered). By mode: `Coalesced` -> `prepare_coalesced`; `ZctxFixed` with index -> `send_zc_fixed`, else falls through to `Zctx` -> `send_zc`; `Normal` -> `send`. All use `MSG_NOSIGNAL` (no SIGPIPE).
+Sets `in_flight_ = 1`. `Shutdown`: `shutdown(fd, SHUT_WR)`. `File`: `prepare_file`. Data: the not yet sent part `rest` (at most `kMaxStep` bytes, `advance` sends what is behind it with the next SQE), and `loop().fixed_index(rest)` (>= 0 if the memory is registered). By mode: `Coalesced` -> `prepare_coalesced`; `ZctxFixed` with index -> `send_zc_fixed`, else falls through to `Zctx` -> `send_zc`; `Normal` -> `send`. All use `MSG_NOSIGNAL` (no SIGPIPE).
 
 #### `prepare_file(sqe, pending)`
 If `piped_ > 0` (bytes wait in the pipe): `splice` pipe -> socket of `piped_` bytes. Else `splice` file (at `file_start + offset`) -> pipe of `min(left, kPipeSize)` bytes. `SPLICE_F_MOVE` both.
@@ -524,6 +527,7 @@ Same as in `Stream`.
 | `kPipeSize` | 1 MiB | Pipe size and step size of `send_file` |
 | `kMaxCoalesced` | 64 | Max writes in one coalesced `sendmsg` |
 | `OpenOptions` defaults | read true, rest false, permissions 0644 | File open |
+| `kMaxStep` | 0x7ffff000 bytes | Most bytes of one read, write or send step |
 | `make_directory` default permissions | 0755 | |
 | `WriteMode` | Normal, Zctx, ZctxFixed, Coalesced | Copy / zero copy / zero copy from registered memory / one sendmsg for many (TCP only) |
 | `LoopOptions::file_mode` | Normal / Fixed | Fixed makes accepted streams direct descriptors |

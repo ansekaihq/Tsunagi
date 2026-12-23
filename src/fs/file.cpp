@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <unordered_map>
 #include <utility>
@@ -94,6 +95,12 @@ namespace
         return std::error_code(-res, std::system_category());
     }
 
+    // Get the length of the next step
+    unsigned step(std::size_t left)
+    {
+        return static_cast<unsigned>(std::min(left, tsunagi::detail::kMaxStep));
+    }
+
     // Start a call on a path, the loop keeps it alive until its last CQE
     template <typename Callback>
     void start_path(tsunagi::Loop &loop, std::unique_ptr<FileOperation> operation, Callback callback)
@@ -112,10 +119,10 @@ void FileOperation::prepare(io_uring_sqe *sqe)
     switch (kind_)
     {
     case Kind::Read:
-        io_uring_prep_read(sqe, fd(), target_ + done_, static_cast<unsigned>(size_ - done_), offset_ + done_);
+        io_uring_prep_read(sqe, fd(), target_ + done_, step(size_ - done_), offset_ + done_);
         break;
     case Kind::Write:
-        io_uring_prep_write(sqe, fd(), data_.data() + done_, static_cast<unsigned>(size_ - done_), offset_ + done_);
+        io_uring_prep_write(sqe, fd(), data_.data() + done_, step(size_ - done_), offset_ + done_);
         break;
     case Kind::Sync:
         io_uring_prep_fsync(sqe, fd(), flags_);
@@ -175,7 +182,7 @@ void FileOperation::finish(int res, uint32_t)
 
         done_ += static_cast<std::size_t>(res);
 
-        // A short step is normal near the end of a page, the rest goes in the next SQE
+        // A short step is normal near the end of a page or of a very long call, the rest goes in the next SQE
         if (done_ < size_)
         {
             arm();
@@ -311,7 +318,7 @@ void File::open(tsunagi::Loop &loop, std::string path, OpenOptions options, Open
         flags |= options.read && options.write ? O_RDWR : options.write ? O_WRONLY : O_RDONLY;
     }
 
-    flags |= (options.create ? O_CREAT : 0) | (options.exclusive ? O_EXCL : 0) | (options.truncate ? O_TRUNC : 0);
+    flags |= (options.create ? O_CREAT : 0) | (options.exclusive ? O_EXCL : 0) | (options.truncate ? O_TRUNC : 0) | (options.no_follow ? O_NOFOLLOW : 0);
 
     auto operation = std::make_unique<FileOperation>(loop, -1, FileOperation::Kind::Open, nullptr);
 

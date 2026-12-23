@@ -224,6 +224,9 @@ Her biri adı geçen yazma modunda `echo(mode, 5 << 20)` (5 MiB) çağırır.
 #### `writes_keep_their_order`
 1 MiB'lık 20 parça (dönüşümlü `Normal` ve `Zctx`). Her birinin callback'i sayının boyuta eşit olduğunu kontrol eder ve indeksi kaydeder; son sıra 0..19 olmalı ve veri eşit olmalıdır. Yazmalar burada kopyalamadan `std::string_view` benzeri bir girdi alır (dizeler, elemanlarını taşımayan bir `std::deque` içinde canlı kalır).
 
+#### `one_write_can_be_more_than_four_gigabytes`
+Bir `BigBuffer`'ın (4,06 GiB) tek bir `write` çağrısıyla gönderilmesi. Karşı taraf baytları çekirdekte atan `MSG_TRUNC` ile okur ve yalnızca sayar. Callback de karşı taraf da uzunluğun tamamını görmelidir.
+
 #### `coalesced_writes_mix_with_normal_writes`
 `index % 3`'e göre 100000 / 0 / 5000 bayt boyutlarında 300 yazma, her 7.si `Normal`, diğerleri `Coalesced`. Kapsadığı durumlar: tek bir `sendmsg`'in taşıyabileceğinden fazla yazma, boş yazmalar ve soket tamponundan büyük yazmalar. Tamamlanma sırası 0..299 olmalı, veri eşit olmalıdır.
 

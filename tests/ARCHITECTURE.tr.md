@@ -10,6 +10,7 @@ tests/CMakeLists.txt
   |       support/test.cpp  (kayıt listesi, skip, main, FD sızıntı kontrolü)
   |       support/net.cpp   (düz soket yardımcıları, open_fds)
   |       support/loop.cpp  (tekrar deneyen open_loop)
+  |       support/big_buffer.cpp  (64 MB üzerinde 4 GiB'den uzun adres alanı)
   |       bağlanır: tsunagi + Threads
   |
   `-- 11 program, her biri = bir kaynak dosya + tsunagi_test_support

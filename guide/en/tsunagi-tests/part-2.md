@@ -224,6 +224,9 @@ Each calls `echo(mode, 5 << 20)` (5 MiB) in the named write mode.
 #### `writes_keep_their_order`
 20 chunks of 1 MiB (alternating `Normal` and `Zctx`). Callback of each checks the count equals the size and records the index; the final order must be 0..19 and the data equal. Writes take a `std::string_view`-like input without copying here (the strings stay alive in a `std::deque`, which does not move its elements).
 
+#### `one_write_can_be_more_than_four_gigabytes`
+One `write` of a `BigBuffer` (4.06 GiB). The peer reads with `MSG_TRUNC`, which drops the bytes in the kernel, and only counts. The callback and the peer must both see the whole length.
+
 #### `coalesced_writes_mix_with_normal_writes`
 300 writes of sizes 100000 / 0 / 5000 bytes (by `index % 3`), every 7th `Normal`, others `Coalesced`. Covers: more writes than one `sendmsg` can carry, empty writes, and writes bigger than the socket buffer. Completion order must be 0..299, data equal.
 

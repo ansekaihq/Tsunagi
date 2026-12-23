@@ -4,7 +4,7 @@
 
 Tsunagi, Ansekai backend'inin io_uring tabanlı ağ motorudur (Ansekai oyun backend ürünüdür; Tsunagi onun en alt katmanıdır, Linux io_uring çekirdek arayüzünü kullanarak soketler ve dosyalar üzerinden bayt taşır). Tsunagi'nin her testi kendi başına küçük bir programdır. Bu programların hepsi aynı yardımcılara ihtiyaç duyar: testleri kaydetmenin ve çalıştırmanın bir yolu, bir kontrol başarısız olunca durmanın bir yolu, birkaç soket yardımcısı ve bir `Loop`'u (tek bir io_uring halkasına sahip olan ve tüm callback'lerini çalıştıran Tsunagi nesnesi) güvenli biçimde açmanın bir yolu.
 
-Bu bölüm o yardımcılardır. `support/test.cpp`, `support/net.cpp` ve `support/loop.cpp` dosyalarından derlenen, `tsunagi_test_support` adlı küçük bir statik kütüphanedir. gtest gibi bir test çatısı (framework) yoktur. "Çatı", bir test tanımlayan bir makro, bir koşulu kontrol eden bir makro ve her şeyi çalıştıran bir `main` fonksiyonundan ibarettir.
+Bu bölüm o yardımcılardır. `support/test.cpp`, `support/net.cpp`, `support/loop.cpp` ve `support/big_buffer.cpp` dosyalarından derlenen, `tsunagi_test_support` adlı küçük bir statik kütüphanedir. gtest gibi bir test çatısı (framework) yoktur. "Çatı", bir test tanımlayan bir makro, bir koşulu kontrol eden bir makro ve her şeyi çalıştıran bir `main` fonksiyonundan ibarettir.
 
 Destek kütüphanesinin gözden kaçması kolay önemli bir görevi daha vardır: her testten sonra sürecin dosya tanımlayıcı (FD, file descriptor; çekirdeğin açık dosyalara ve soketlere verdiği numaralar) sızdırmadığını kontrol eder. Böylece projenin her testi bedavaya bir FD sızıntı kontrolü alır.
 
@@ -84,6 +84,10 @@ Adımlar:
 4. Tüm denemelerden sonra `tsunagi::test::skip("ulimit -l stays full")` çağır. `skip` `[[noreturn]]`'dür (exception fırlatır), bu yüzden fonksiyonun ondan sonra return'ü yoktur ve derleyici şikâyet etmez.
 
 Bilinmesi gerekenler: `std::system_error` olmayan hatalar (örneğin `Loop` kurucusundan gelen başka bir exception türü) yakalanmaz ve programı bitirir. Atlama bir başarısızlık değildir: `main` `skip <name>: ulimit -l stays full` yazar ve devam eder.
+
+### `tests/support/big_buffer.hpp`, `big_buffer.cpp` — `BigBuffer`, 4 GiB'den uzun bir tampon
+
+64 MB'lık tek bir `memfd`'yi art arda 65 kez eşler, böylece 4,06 GiB adres yalnızca 64 MB bellek ister. Bir yere yazılan bayt her kopyada görünür. `data()` başlangıcı, `view()` tamamı, `kSize` uzunluğudur. `fs_test.cpp` ve `stream_test.cpp` bunu 32 bite sığmayan uzunlukları test etmek için kullanır. Yıkıcı eşlemeyi kaldırır ve memfd'yi kapatır.
 
 ### `tests/support/net.hpp` — soket yardımcılarını bildirir
 

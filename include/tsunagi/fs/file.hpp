@@ -32,6 +32,7 @@ namespace tsunagi::fs
         bool truncate = false;
         bool directory = false; // Open a folder, only to sync what is in it
         unsigned permissions = 0644;
+        bool no_follow = false; // Fail if the path itself is a symlink, the folders before it can still be ones
     };
 
     struct FileStatus

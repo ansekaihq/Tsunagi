@@ -114,6 +114,9 @@ Abstract. Its address is put in the SQE as `user_data`; when the CQE arrives the
 
 `Operation` is a `Completion` that knows its loop, its fd, whether the fd is a direct descriptor, and two flags: `armed_` (it is in the kernel) and `cancelled_` (its owner gave up). Subclasses implement `prepare` (fill the SQE), `finish` (decode a CQE) and `discard` (free what a CQE of a stopped operation carries). It does not know how results reach the user, so a callback API is only one choice (see `CallbackOperation`); the architecture stays ready for coroutines.
 
+#### `kMaxStep` (0x7ffff000)
+The most bytes of one SQE. Linux moves no more than this in one read, write or send, and an SQE has only 32 bits for a length. `FileOperation` and `WriteOperation` cut a longer call into steps of this size.
+
 #### `Operation::Operation(Loop &loop, int fd, bool fixed = false)`
 Stores the loop pointer, fd, fixed flag; `armed_` and `cancelled_` start false.
 
@@ -405,7 +408,7 @@ Namespace `tsunagi::fs`. Every call goes through the ring and many can run at on
 `IoResult` = `std::expected<size_t, error_code>`; `IoCallback`; `DoneResult` = `expected<void, error_code>`; `DoneCallback`; `StatusResult`; `StatusCallback`; `OpenResult` = `expected<File, error_code>`; `OpenCallback`.
 
 #### `struct OpenOptions`
-`read` (true), `write`, `create`, `exclusive` (with create, fail if it exists), `truncate`, `directory` (open a folder, only to sync what is in it), `permissions` (0644).
+`read` (true), `write`, `create`, `exclusive` (with create, fail if it exists), `truncate`, `directory` (open a folder, only to sync what is in it), `permissions` (0644), `no_follow` (fail with `ELOOP` if the path itself is a symlink; the folders before it can still be symlinks).
 
 #### `struct FileStatus`
 `size`, `directory`.

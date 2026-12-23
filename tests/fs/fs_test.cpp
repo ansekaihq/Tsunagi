@@ -1,4 +1,5 @@
 #include "tsunagi/tsunagi.hpp"
+#include "support/big_buffer.hpp"
 #include "support/test.hpp"
 
 #include <fcntl.h>
@@ -19,6 +20,7 @@ using tsunagi::fs::IoResult;
 using tsunagi::fs::OpenOptions;
 using tsunagi::fs::OpenResult;
 using tsunagi::fs::StatusResult;
+using tsunagi::test::BigBuffer;
 
 namespace
 {
@@ -132,6 +134,35 @@ TSUNAGI_TEST(read_stops_at_the_end)
     TSUNAGI_CHECK(count == 0);
 }
 
+TSUNAGI_TEST(a_call_can_move_more_than_four_gigabytes)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    BigBuffer buffer;
+    std::size_t written = 0;
+    std::size_t read = 0;
+
+    // The kernel takes these bytes without storing them
+    File sink = open_now(loop, "/dev/null", {.write = true});
+
+    sink.write(0, buffer.view(), [&](IoResult count) { written = count.value_or(0); });
+    loop.run();
+
+    TSUNAGI_CHECK(written == BigBuffer::kSize);
+
+    // A file of holes with a mark at its end, only a read that keeps its place over every step finds it there
+    File file = open_now(loop, folder / "holes", {.read = true, .write = true, .create = true});
+
+    file.write(BigBuffer::kSize - 4, "mark", [&](IoResult) {});
+    loop.run();
+
+    file.read(0, std::span<char>(buffer.data(), BigBuffer::kSize), [&](IoResult count) { read = count.value_or(0); });
+    loop.run();
+
+    TSUNAGI_CHECK(read == BigBuffer::kSize);
+    TSUNAGI_CHECK(std::string_view(buffer.data() + BigBuffer::kSize - 4, 4) == "mark");
+}
+
 TSUNAGI_TEST(many_writes_at_once_land_at_their_offsets)
 {
     TempFolder folder;
@@ -215,6 +246,25 @@ TSUNAGI_TEST(errors_come_back_as_codes)
     loop.run();
 
     TSUNAGI_CHECK(denied == std::errc::bad_file_descriptor);
+}
+
+TSUNAGI_TEST(an_open_can_refuse_a_symlink)
+{
+    TempFolder folder;
+    Loop loop(kSmallLoop);
+    std::error_code refused;
+
+    open_now(loop, folder / "real", {.write = true, .create = true});
+    std::filesystem::create_symlink(folder / "real", folder / "link");
+
+    // The same path opens without the option, and a real file opens with it
+    open_now(loop, folder / "link", {});
+    open_now(loop, folder / "real", {.no_follow = true});
+
+    File::open(loop, folder / "link", {.no_follow = true}, [&](OpenResult result) { refused = result.error(); });
+    loop.run();
+
+    TSUNAGI_CHECK(refused == std::errc::too_many_symbolic_link_levels);
 }
 
 TSUNAGI_TEST(paths_can_be_made_renamed_and_removed)

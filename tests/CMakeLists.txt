@@ -1,6 +1,6 @@
 find_package(Threads REQUIRED)
 
-add_library(tsunagi_test_support STATIC support/test.cpp support/net.cpp support/loop.cpp)
+add_library(tsunagi_test_support STATIC support/test.cpp support/net.cpp support/loop.cpp support/big_buffer.cpp)
 target_include_directories(tsunagi_test_support PUBLIC .)
 target_link_libraries(tsunagi_test_support PUBLIC tsunagi Threads::Threads)
 
