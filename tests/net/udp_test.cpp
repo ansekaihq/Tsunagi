@@ -562,3 +562,50 @@ TSUNAGI_TEST(pending_bytes_follow_the_sends)
     TSUNAGI_CHECK(socket.pending_bytes() == 0);
     TSUNAGI_CHECK(drains == 1);
 }
+
+// The machine a packet went to answers that nobody listens there: the next recv gets that as its error, and the socket hears whoever comes after
+TSUNAGI_TEST(an_error_doesnt_end_a_multishot_recv)
+{
+    Loop loop(kSmallLoop);
+    auto socket = UdpSocket::bind(loop, "127.0.0.1", 0);
+    Address to = local(socket.fd());
+    uint16_t nobody = 0;
+
+    {
+        nobody = port_of(UdpSocket::bind(loop, "127.0.0.1", 0).fd());
+    }
+
+    Address closed("127.0.0.1", nobody);
+
+    TSUNAGI_CHECK(::connect(socket.fd(), closed.native(), closed.size()) == 0);
+
+    int errors = 0;
+    std::string heard;
+    tsunagi::Timer later(loop);
+    std::optional<UdpSocket> late;
+
+    socket.on_recv([&](RecvResult packet)
+    {
+        if (!packet)
+        {
+            errors++;
+            TSUNAGI_CHECK(packet.error() == std::errc::connection_refused);
+
+            // Now somebody does listen there
+            late.emplace(UdpSocket::bind(loop, "127.0.0.1", nobody));
+            late->send_to("still there", to);
+            return;
+        }
+
+        heard = packet->data.data();
+        socket.close();
+        late->close();
+        later.stop();
+    });
+
+    socket.send_to("hello", closed);
+    later.after(std::chrono::seconds(5), [&loop] { loop.stop(); });
+    loop.run();
+
+    TSUNAGI_CHECK(errors == 1 && heard == "still there");
+}

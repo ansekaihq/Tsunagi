@@ -450,7 +450,7 @@ Zeros `msg_` and `from_`; sets `msg_namelen = sizeof(from_)`. In Single mode poi
 `recvmsg_multishot` or `recvmsg`, with buffer select from the loop's group.
 
 #### `finish(res, flags)`
-`-ENOBUFS` -> `wait_for_buffer()`. Other errors are delivered. Else decodes with `decode_multishot` or `decode_single`, re-arms a multishot that ended, delivers the `Datagram`. (Unlike TCP: no pause, and an empty datagram of 0 bytes is still a datagram, not "closed".)
+`-ENOBUFS` -> `wait_for_buffer()`. Other errors are delivered. A multishot recv goes on after them: a port has no connection that an error could end, so it arms again after `kRetryDelay` (100 ms), and the packets that came meanwhile wait in the socket. Only `EBADF`, `ENOTSOCK` and `ECANCELED` are the end. Else decodes with `decode_multishot` or `decode_single`, re-arms a multishot that ended, delivers the `Datagram`. (Unlike TCP: no pause, and an empty datagram of 0 bytes is still a datagram, not "closed".)
 
 #### `decode_multishot(res, id, flags)`
 In multishot the buffer starts with a header (`io_uring_recvmsg_out`), then the address, then the payload. Validates with `io_uring_recvmsg_validate`, finds the payload pointer, copies the address into a `sockaddr_in6` (at most its size), and takes the buffer with an offset and payload length so the `Buffer` shows only the payload. `truncated` is `MSG_TRUNC` in the header flags. (The validate result is not checked for null; unclear: what happens if the header is invalid.)
@@ -524,6 +524,7 @@ Same as in `Stream`.
 | `kDefaultBacklog` | 4096 | Listen queue (kernel caps it by `net.core.somaxconn`) |
 | `kDefaultKeepAliveIdle` / `Interval` / `Count` | 60 s / 10 s / 5 | TCP keep alive, only when `KeepAliveMode::On` |
 | `kRetryDelay` (accept) | 100 ms | Wait after EMFILE/ENFILE/ENOBUFS/ENOMEM |
+| `kRetryDelay` (UDP recv) | 100 ms | Wait of a multishot recv after an error |
 | `kPipeSize` | 1 MiB | Pipe size and step size of `send_file` |
 | `kMaxCoalesced` | 64 | Max writes in one coalesced `sendmsg` |
 | `OpenOptions` defaults | read true, rest false, permissions 0644 | File open |

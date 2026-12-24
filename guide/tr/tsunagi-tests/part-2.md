@@ -359,6 +359,9 @@ Kurulu bir alımı ve kuyruğa alınmış bir gönderimi olan soket yok edilir. 
 #### `socket_can_move_while_receiving`
 Kurulumdan sonra `std::optional` içine taşınır; callback `moved`'u kapatır. Sayı 1.
 
+#### `an_error_doesnt_end_a_multishot_recv`
+Kimsenin dinlemediği bir porta bir paket gider ve çekirdek sokete sonraki recv'iyle `ECONNREFUSED` verir. Callback hatayı bir kez alır, sonra orada biri dinlemeye başlar ve bir paket gönderir: aynı `on_recv` onu duyar. Hiçbir şey gelmezse bir zamanlayıcı testi 5 saniye sonra bitirir.
+
 #### `incremental_buffers_need_single_recv`
 `BufferMode::Incremental` ile, sade `on_recv` (varsayılan multishot) `ENOTSUP` fırlatır. Orada yalnızca `RecvMode::Single`'a izin verilir. Bu, `modes_test::packets`'ın yaptığıyla uyumludur.
 

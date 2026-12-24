@@ -128,7 +128,7 @@ Modülün kendisi testlerdir. Dosyalar ve kapsadıkları:
 | `net/socket_test.cpp` | `Address`, move ve close, port paylaşımı, bind adresleri |
 | `net/listener_test.cpp` | multishot ve single accept, FD bitmesi, IPv6, backlog, keep-alive |
 | `net/stream_test.cpp` | receive, write sırası, zero copy, coalesced, shutdown, limitler, pause |
-| `net/udp_test.cpp` | multishot receive, kesilme, gönderim sırası, IPv6, bekleyen bayt |
+| `net/udp_test.cpp` | multishot receive, bir hatadan sonra da, kesilme, gönderim sırası, IPv6, bekleyen bayt |
 | `net/modes_test.cpp` | aynı trafikle 32 motor seçenek birleşimi |
 | `support/*` | doğrudan test edilmez; yukarıdakilerin hepsi kullanır |
 

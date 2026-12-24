@@ -2,6 +2,7 @@
 
 #include "tsunagi/core/buffer.hpp"
 #include "tsunagi/core/buffer_operation.hpp"
+#include "tsunagi/core/timer.hpp"
 #include "tsunagi/net/address.hpp"
 #include "tsunagi/net/socket.hpp"
 
@@ -35,6 +36,9 @@ namespace tsunagi::net::udp
         public:
             RecvOperation(tsunagi::Loop &loop, int fd, tsunagi::RecvMode mode);
 
+            // A multi shot recv waits a moment and goes on after an error
+            bool active() const override;
+
         protected:
             // Called for every result, this object can be destroyed during the call if armed() is false
             virtual void deliver(RecvResult result) = 0;
@@ -50,6 +54,8 @@ namespace tsunagi::net::udp
             tsunagi::RecvMode mode_;
             msghdr msg_; // Kernel reads it, and fills it on single shot
             sockaddr_in6 from_; // Big enough for both families
+            bool retrying_;
+            tsunagi::Timer retry_;
         };
     } // namespace detail
 } // namespace tsunagi::net::udp

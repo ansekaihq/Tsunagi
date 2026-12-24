@@ -359,6 +359,9 @@ Socket with an armed receive and a queued send is destroyed. `run` returns, rece
 #### `socket_can_move_while_receiving`
 Moved into `std::optional` after arming; the callback closes `moved`. Count 1.
 
+#### `an_error_doesnt_end_a_multishot_recv`
+A packet goes to a port where nobody listens, and the kernel gives the socket `ECONNREFUSED` with its next recv. The callback gets the error once, then somebody does listen there and sends a packet: the same `on_recv` hears it. A timer ends the test after 5 seconds if nothing comes.
+
 #### `incremental_buffers_need_single_recv`
 With `BufferMode::Incremental`, plain `on_recv` (multishot default) throws `ENOTSUP`. Only `RecvMode::Single` is allowed there. This matches what `modes_test::packets` does.
 

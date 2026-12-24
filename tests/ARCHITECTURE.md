@@ -128,7 +128,7 @@ The module is the tests. Files and what they cover:
 | `net/socket_test.cpp` | `Address`, move and close, port sharing, bind addresses |
 | `net/listener_test.cpp` | multishot and single accept, out of FDs, IPv6, backlog, keep-alive |
 | `net/stream_test.cpp` | receive, write order, zero copy, coalesced, shutdown, limits, pause |
-| `net/udp_test.cpp` | multishot receive, truncation, send order, IPv6, pending bytes |
+| `net/udp_test.cpp` | multishot receive, also after an error, truncation, send order, IPv6, pending bytes |
 | `net/modes_test.cpp` | 32 combinations of engine options with the same traffic |
 | `support/*` | not tested directly; used by all of the above |
 

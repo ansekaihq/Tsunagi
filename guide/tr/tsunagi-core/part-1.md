@@ -512,7 +512,7 @@ Private: `enum class Kind {Data, File, Shutdown}`; `struct PendingWrite` (kind, 
 `data` (Buffer), `from` (Address), `truncated` (paket bir buffer'dan büyüktü, geri kalanı kayıp). `RecvResult`, `RecvCallback`.
 
 #### `class detail::RecvOperation : public BufferOperation`
-Constructor `(Loop&, int fd, RecvMode)`. Korumalı `deliver`, `prepare`, `finish`. Private `decode_multishot` ve `decode_single` (CQE düzeni modlar arasında farklıdır), `mode_`, `msg_` (çekirdek onu okur ve single shot'ta doldurur), `from_` (`sockaddr_in6`, iki aile için de yeterince büyük).
+Constructor `(Loop&, int fd, RecvMode)`. `active()`, bir multishot recv bir hatadan sonra devam etmeyi beklerken de true'dur. Korumalı `deliver`, `prepare`, `finish`. Private `decode_multishot` ve `decode_single` (CQE düzeni modlar arasında farklıdır), `mode_`, `msg_` (çekirdek onu okur ve single shot'ta doldurur), `from_` (`sockaddr_in6`, iki aile için de yeterince büyük), `retrying_` ve `retry_` (bu beklemenin zamanlayıcısı).
 
 ### `Tsunagi/include/tsunagi/net/udp/send_operation.hpp` — UDP gönderme kuyruğu (header)
 
@@ -524,7 +524,7 @@ Constructor `(Loop&, int fd)`; `send(string_view, Buffer owner, Address to, call
 
 #### `class UdpSocket : public Socket`
 - `static bind(Loop&, uint16_t port, const BindOptions& = {})` ve `bind(Loop&, string_view ip, port, options)`; ikisi de `std::system_error` fırlatır.
-- `on_recv(RecvCallback, RecvMode = Multishot)`: kapalıysa ya da zaten alıyorsa fırlatır. Multishot bir hataya kadar çalışır. Multishot, `BufferMode::Incremental` ile çalışamaz: `ENOTSUP` fırlatır.
+- `on_recv(RecvCallback, RecvMode = Multishot)`: kapalıysa ya da zaten alıyorsa fırlatır. Multishot bir hatadan sonra devam eder: callback onu alır ve soket 100 ms sonra yeniden alır. Multishot, `BufferMode::Incremental` ile çalışamaz: `ENOTSUP` fırlatır.
 - `send_to(string_view | Buffer | WriteBuffer, const Address &to, callback = {}, WriteMode = Normal)`: kapalıysa fırlatır; callback her gönderim için bir kez çağrılır, `close()`'dan sonra da; başarısız bir paket sonrakileri etkilemez.
 - `close()` (bitmemiş gönderimler `ECANCELED` ile başarısız olur), `pending_bytes()`, `writable()`, `set_write_limits`, `on_drain`, `proto()`.
 - Private: `open(...)`, `send_operation(name)`, `loop_`, `recv_`, `send_`.

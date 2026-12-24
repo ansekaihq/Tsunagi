@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <utility>
 
@@ -11,8 +12,13 @@
 using Datagram = tsunagi::net::udp::Datagram;
 using RecvOperation = tsunagi::net::udp::detail::RecvOperation;
 
+/**
+ * Constants
+ */
+constexpr auto kRetryDelay = std::chrono::milliseconds(100);
+
 RecvOperation::RecvOperation(tsunagi::Loop &loop, int fd, tsunagi::RecvMode mode)
-    : BufferOperation(loop, fd), mode_(mode), msg_{}, from_{}
+    : BufferOperation(loop, fd), mode_(mode), msg_{}, from_{}, retrying_(false), retry_(loop)
 {
     msg_.msg_namelen = sizeof(from_);
 
@@ -21,6 +27,14 @@ RecvOperation::RecvOperation(tsunagi::Loop &loop, int fd, tsunagi::RecvMode mode
     {
         msg_.msg_name = &from_;
     }
+}
+
+/**
+ * Will the operation deliver more results
+ */
+bool RecvOperation::active() const
+{
+    return BufferOperation::active() || retrying_;
 }
 
 /**
@@ -54,6 +68,19 @@ void RecvOperation::finish(int res, uint32_t flags)
 
     if (res < 0)
     {
+        // A port has no connection that an error could end: one packet that can't be told or a kernel without memory for a moment says nothing about
+        // the next packets, they wait in the socket
+        if (!armed() && mode_ == tsunagi::RecvMode::Multishot && res != -EBADF && res != -ENOTSOCK && res != -ECANCELED)
+        {
+            retrying_ = true;
+
+            retry_.after(kRetryDelay, [this]
+            {
+                retrying_ = false;
+                arm();
+            });
+        }
+
         deliver(std::unexpected(std::error_code(-res, std::system_category())));
         return;
     }

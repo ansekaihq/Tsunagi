@@ -450,7 +450,7 @@ Durdurulmuş bir işlemin son CQE'si: artık arm edilmemişse `fail(ECANCELED)` 
 Loop'un grubundan tampon seçimi ile `recvmsg_multishot` ya da `recvmsg`.
 
 #### `finish(res, flags)`
-`-ENOBUFS` -> `wait_for_buffer()`. Diğer hatalar teslim edilir. Aksi halde `decode_multishot` ya da `decode_single` ile çözülür, biten bir multishot yeniden arm edilir, `Datagram` teslim edilir. (TCP'den farklı olarak: duraklatma yok ve 0 baytlık boş bir datagram yine de bir datagramdır, "kapandı" değildir.)
+`-ENOBUFS` -> `wait_for_buffer()`. Diğer hatalar teslim edilir. Multishot bir recv onlardan sonra devam eder: bir portun, bir hatanın bitirebileceği bir bağlantısı yoktur; bu yüzden `kRetryDelay` (100 ms) sonra yeniden arm edilir ve bu sırada gelen paketler sokette bekler. Yalnızca `EBADF`, `ENOTSOCK` ve `ECANCELED` sondur. Aksi halde `decode_multishot` ya da `decode_single` ile çözülür, biten bir multishot yeniden arm edilir, `Datagram` teslim edilir. (TCP'den farklı olarak: duraklatma yok ve 0 baytlık boş bir datagram yine de bir datagramdır, "kapandı" değildir.)
 
 #### `decode_multishot(res, id, flags)`
 Multishot'ta tampon bir başlıkla (`io_uring_recvmsg_out`) başlar, sonra adres, sonra yük (payload) gelir. `io_uring_recvmsg_validate` ile doğrular, yük işaretçisini bulur, adresi bir `sockaddr_in6` içine kopyalar (en fazla onun boyutu kadar) ve tamponu bir ofset ve yük uzunluğuyla alır, böylece `Buffer` yalnızca yükü gösterir. `truncated`, başlık bayraklarındaki `MSG_TRUNC` değeridir. (Validate sonucunun null olup olmadığı kontrol edilmez; belirsiz: başlık geçersizse ne olacağı.)
@@ -524,6 +524,7 @@ Recv ya da send arm edilmişse `queued`. İkisini de durdurur. `queued` ise ve l
 | `kDefaultBacklog` | 4096 | Dinleme kuyruğu (çekirdek bunu `net.core.somaxconn` ile sınırlar) |
 | `kDefaultKeepAliveIdle` / `Interval` / `Count` | 60 s / 10 s / 5 | TCP keep alive, yalnızca `KeepAliveMode::On` iken |
 | `kRetryDelay` (accept) | 100 ms | EMFILE/ENFILE/ENOBUFS/ENOMEM sonrası bekleme |
+| `kRetryDelay` (UDP recv) | 100 ms | Multishot bir recv'in bir hatadan sonra beklemesi |
 | `kPipeSize` | 1 MiB | `send_file` için pipe boyutu ve adım boyutu |
 | `kMaxCoalesced` | 64 | Tek bir birleştirilmiş `sendmsg` içindeki en fazla yazma |
 | `OpenOptions` varsayılanları | read true, gerisi false, permissions 0644 | Dosya açma |

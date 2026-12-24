@@ -127,6 +127,7 @@ has_work() = pending_ > 1   (Waker her zaman bir bekleyen SQE'dir)
 | TCP yazma hatası | `fail()` tüm kuyruğu reddeder (akışın sırası devam edemez). UDP hataları paket başınadır; sonraki gönderim yine çalışır. |
 | SQ dolu | `get_sqe` yer açmak için submit eder; `Sqpoll`'da `io_uring_sqring_wait` ile bekler; yoksa `EBUSY` fırlatır. |
 | Accept'te descriptor bitti (`EMFILE`, `ENFILE`, `ENOBUFS`, `ENOMEM`) | `AcceptOperation` `kRetryDelay` (100 ms) bekler ve kendiliğinden tekrar dener. |
+| Multishot modunda UDP recv hatası | Callback hatayı alır, `RecvOperation` `kRetryDelay` (100 ms) sonra yeniden arm edilir. Bu sırada gelen paketler sokette bekler. |
 | Boş alma buffer'ı yok | Recv operasyonu park eder (`BufferOperation::wait_for_buffer`), bir `Buffer` yok olunca devam eder. |
 | Yazma havuzu ve heap taşma sınırı (varsayılan 64 MiB) dolu | `Loop::allocate` `std::nullopt` döner. |
 | Callback exception fırlatır | Exception `Loop::wait()` içinden ve böylece `run()` içinden çıkar (anlatılan kodda `reap` içinde catch yok). CQE zaten görüldü diye işaretlenmişti, bu yüzden iki kez dağıtılmaz. |

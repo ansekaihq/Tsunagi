@@ -33,7 +33,7 @@ namespace tsunagi::net::udp
         UdpSocket &operator=(UdpSocket &&other) noexcept = default;
 
         // Call the callback for received packets, throws std::system_error if the socket is closed or already receiving
-        // Multishot keeps calling it until an error, Single calls it once
+        // Multishot keeps calling it, also after an error: that is told and the socket receives again a moment later. Single calls it once
         // Multishot can't work with BufferMode::Incremental, it throws ENOTSUP
         void on_recv(RecvCallback callback, tsunagi::RecvMode mode = tsunagi::RecvMode::Multishot); // Multi shot as default
 

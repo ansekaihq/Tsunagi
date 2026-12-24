@@ -127,6 +127,7 @@ has_work() = pending_ > 1   (the Waker is always one pending SQE)
 | TCP write error | `fail()` rejects the whole queue (stream order cannot continue). UDP errors are per packet; the next send still runs. |
 | SQ is full | `get_sqe` submits to make room; in `Sqpoll` it waits with `io_uring_sqring_wait`; otherwise it throws `EBUSY`. |
 | Out of descriptors on accept (`EMFILE`, `ENFILE`, `ENOBUFS`, `ENOMEM`) | `AcceptOperation` waits `kRetryDelay` (100 ms) and tries again by itself. |
+| UDP recv error in multishot mode | The callback gets the error, `RecvOperation` arms again after `kRetryDelay` (100 ms). Packets that came meanwhile wait in the socket. |
 | No free receive buffer | The recv operation parks (`BufferOperation::wait_for_buffer`) and resumes when a `Buffer` is destroyed. |
 | Write pool and heap overflow limit (64 MiB default) both full | `Loop::allocate` returns `std::nullopt`. |
 | Callback throws | The exception leaves `Loop::wait()` and so `run()` (`reap` has no catch in the code described). The CQE was already marked seen, so it is not dispatched twice. |

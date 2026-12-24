@@ -512,7 +512,7 @@ Private: `enum class Kind {Data, File, Shutdown}`; `struct PendingWrite` (kind, 
 `data` (Buffer), `from` (Address), `truncated` (packet was bigger than a buffer, the rest is lost). `RecvResult`, `RecvCallback`.
 
 #### `class detail::RecvOperation : public BufferOperation`
-Constructor `(Loop&, int fd, RecvMode)`. Protected `deliver`, `prepare`, `finish`. Private `decode_multishot` and `decode_single` (the CQE layout differs between modes), `mode_`, `msg_` (the kernel reads it, and fills it on single shot), `from_` (`sockaddr_in6`, big enough for both families).
+Constructor `(Loop&, int fd, RecvMode)`. `active()` is also true while a multishot recv waits to go on after an error. Protected `deliver`, `prepare`, `finish`. Private `decode_multishot` and `decode_single` (the CQE layout differs between modes), `mode_`, `msg_` (the kernel reads it, and fills it on single shot), `from_` (`sockaddr_in6`, big enough for both families), `retrying_` and `retry_` (the timer of that wait).
 
 ### `Tsunagi/include/tsunagi/net/udp/send_operation.hpp` — UDP send queue (header)
 
@@ -524,7 +524,7 @@ Constructor `(Loop&, int fd)`; `send(string_view, Buffer owner, Address to, call
 
 #### `class UdpSocket : public Socket`
 - `static bind(Loop&, uint16_t port, const BindOptions& = {})` and `bind(Loop&, string_view ip, port, options)`; both throw `std::system_error`.
-- `on_recv(RecvCallback, RecvMode = Multishot)`: throws if closed or already receiving. Multishot works until an error. Multishot cannot work with `BufferMode::Incremental`: it throws `ENOTSUP`.
+- `on_recv(RecvCallback, RecvMode = Multishot)`: throws if closed or already receiving. Multishot goes on after an error: the callback gets it and the socket receives again 100 ms later. Multishot cannot work with `BufferMode::Incremental`: it throws `ENOTSUP`.
 - `send_to(string_view | Buffer | WriteBuffer, const Address &to, callback = {}, WriteMode = Normal)`: throws if closed; callback is called once per send, also after `close()`; a failed packet does not affect the next ones.
 - `close()` (unfinished sends fail with `ECANCELED`), `pending_bytes()`, `writable()`, `set_write_limits`, `on_drain`, `proto()`.
 - Private: `open(...)`, `send_operation(name)`, `loop_`, `recv_`, `send_`.

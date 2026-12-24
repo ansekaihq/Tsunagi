@@ -61,7 +61,7 @@ A loop belongs to the thread that made it. `post()` is the one call that other t
 
 ### UDP
 
-`UdpSocket::bind` receives datagrams with the address of their sender and sends them back with `send_to`. A received buffer can be sent again as it is.
+`UdpSocket::bind` receives datagrams with the address of their sender and sends them back with `send_to`. A socket goes on receiving after an error, its callback is told. A received buffer can be sent again as it is.
 
 ### Timers and files
 
